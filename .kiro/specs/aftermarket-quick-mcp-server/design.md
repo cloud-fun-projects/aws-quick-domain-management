@@ -97,30 +97,42 @@ Rationale, grounded in the requirements:
 
 ### Infrastructure as Code
 
-All AWS resources for this system are defined and deployed with **AWS CloudFormation in YAML**. The deployment is grounded in the native first-party AgentCore resources, so no custom resources or wrappers are required for the runtime itself:
+All AWS resources for this system are defined and deployed with **AWS CloudFormation in YAML**. The deployment is grounded in the native first-party AgentCore resources, so no custom resources or wrappers are required for the runtime itself. The deployment is **split into two templates** so that the long-lived container registry and the frequently-changing runtime evolve independently:
 
 - **`AWS::BedrockAgentCore::Runtime`** — the MCP server runtime. The properties this design uses:
-  - `AgentRuntimeArtifact` — the container image in ECR (or an S3 zip artifact) holding the FastMCP MCP server.
-  - `AuthorizerConfiguration` — inbound JWT/OAuth: the IdP discovery URL plus allowed clients/audiences (RFC 8707 audience binding).
+  - `AgentRuntimeArtifact` — the container image in ECR holding the FastMCP MCP server, supplied via the `ImageUri` parameter (the already-pushed image).
+  - `AuthorizerConfiguration` — inbound JWT/OAuth via `CustomJWTAuthorizer`: the IdP discovery URL plus allowed clients/audiences (RFC 8707 audience binding).
   - `ProtocolConfiguration` = `MCP`.
-  - `NetworkConfiguration` — `Public` for test, `VPC` for production.
-  - `EnvironmentVariables` — non-secret configuration (e.g., secret ARN reference, aftermarket base URL, log level).
+  - `NetworkConfiguration` — `Public` for test, `VPC` for production, driven by the `NetworkMode` parameter.
+  - `EnvironmentVariables` — non-secret configuration, including the `AFTERMARKET_SECRET_ID` pointer, aftermarket base URL, and log level.
   - `RoleArn` — the execution role (below).
   - `Tags`.
 - **`AWS::BedrockAgentCore::RuntimeEndpoint`** — the invocable endpoint qualifier for the runtime.
 
-**CloudFormation-managed resources for this system:**
+**Two-template split — CloudFormation-managed resources for this system:**
+
+**Template A — ECR stack** (deployed first, rarely changes, long-lived infrastructure):
+
+| Resource | CloudFormation type | Purpose |
+|---|---|---|
+| ECR repository | `AWS::ECR::Repository` | Stores the MCP server container image; scan-on-push enabled, lifecycle policy to expire old tags. Outputs `RepositoryUri` and `RepositoryArn` |
+
+**Template B — Runtime stack** (deployed after the image is pushed; changes often with new image tags / auth tweaks):
 
 | Resource | CloudFormation type | Purpose |
 |---|---|---|
 | AgentCore Runtime | `AWS::BedrockAgentCore::Runtime` | Hosts the MCP streamable-HTTP server (`0.0.0.0:8000/mcp`, stateless) |
 | AgentCore Runtime Endpoint | `AWS::BedrockAgentCore::RuntimeEndpoint` | Invocable endpoint for Quick to connect |
-| IAM execution role | `AWS::IAM::Role` | Scoped to `secretsmanager:GetSecretValue` on the single secret ARN |
-| Secrets Manager secret | `AWS::SecretsManager::Secret` (or a parameter referencing an existing secret ARN) | Holds the aftermarket.pl API key pair (`public`, `secret`) |
-| ECR repository | `AWS::ECR::Repository` | Stores the MCP server container image |
-| Inbound-auth authorizer | `AuthorizerConfiguration` on the Runtime | Cognito or other OIDC IdP discovery URL + allowed audiences/clients |
+| IAM execution role | `AWS::IAM::Role` | Scoped to `secretsmanager:GetSecretValue` on the single secret ARN, and to `ecr:BatchGetImage` / `ecr:GetDownloadUrlForLayer` on the ECR repository ARN passed in as a parameter |
+| Inbound-auth authorizer | `AuthorizerConfiguration` (`CustomJWTAuthorizer`) on the Runtime | Cognito or other OIDC IdP discovery URL + allowed audiences/clients |
 
-Templates are **modular and parameterized** — parameters for environment (`test`/`prod`), container image URI/tag, secret ARN, IdP discovery URL, allowed client IDs, and network mode (`Public`/`VPC`) — so the same templates promote cleanly between environments and align with the phased delivery above (the Milestone 1 stack is extended, not replaced, in later milestones).
+The Secrets Manager secret holding the aftermarket.pl API key pair (`public`, `secret`) is **not created** by either template; it is referenced by the `SecretArn` parameter on the runtime stack (Template B).
+
+**Loose coupling by parameters, not Export/ImportValue.** The runtime stack (B) references the ECR repository through parameters rather than cross-stack exports: the deploy script reads `RepositoryUri` and `RepositoryArn` from Template A's outputs and passes them into Template B as the `ImageUri` (pushed image) and the ECR repository ARN parameter (used to scope the execution role's `ecr:BatchGetImage` / `ecr:GetDownloadUrlForLayer` permissions). Because there is no `Export`/`ImportValue` dependency, the two stacks stay independent and can be deleted in isolation.
+
+**Deploy sequence: A → push image → B.** Splitting the templates removes the chicken-and-egg problem of a single stack (no placeholder image is ever needed): deploy Template A to create the repository, build and push the image, then deploy Template B referencing the pushed image. This linear flow also matches lifecycle boundaries — the repository is long-lived, while the runtime changes often with new image tags and auth adjustments — and it prevents a runtime redeploy from affecting the repository.
+
+Templates are **modular and parameterized** — parameters for environment (`test`/`prod`), container image URI (`ImageUri`), ECR repository ARN, secret ARN (`SecretArn`), IdP discovery URL, allowed client IDs, and network mode (`NetworkMode`: `Public`/`VPC`) — so the same templates promote cleanly between environments and align with the phased delivery above (the Milestone 1 stacks are extended, not replaced, in later milestones).
 
 CloudFormation was chosen for the maturity of first-party AgentCore resource coverage and team familiarity; Terraform (a native AgentCore resource is still on the provider roadmap, with `awscc`/community modules available today) and AWS CDK were considered.
 

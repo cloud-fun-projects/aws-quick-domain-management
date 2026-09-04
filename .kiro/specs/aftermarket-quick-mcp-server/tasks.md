@@ -137,18 +137,16 @@ Single tool `domain_list` (`/domain/list`), deployed on AgentCore Runtime via Cl
     - Build the image; assert the container starts, listens on `0.0.0.0:8000`, and serves `POST /mcp`
     - _Requirements: 12.1, 12.2_
 
-- [ ] 9. CloudFormation stack for AgentCore Runtime deployment (YAML)
-  - [ ] 9.1 Author the parameterized CloudFormation template
-    - `AWS::ECR::Repository`; `AWS::SecretsManager::Secret` (or a parameter referencing an existing secret ARN)
-    - `AWS::IAM::Role` execution role scoped to `secretsmanager:GetSecretValue` on the single secret ARN
-    - `AWS::BedrockAgentCore::Runtime` (`AgentRuntimeArtifact`=ECR image, `ProtocolConfiguration`=MCP, `NetworkConfiguration`=Public for test, `EnvironmentVariables`, `RoleArn`, `Tags`)
-    - `AWS::BedrockAgentCore::RuntimeEndpoint`
-    - `AuthorizerConfiguration` (inbound JWT/OAuth: IdP discovery URL + allowed clients/audiences)
-    - Parameterize: environment (`test`/`prod`), image URI/tag, secret ARN, IdP discovery URL, allowed client IDs, network mode (`Public`/`VPC`)
+- [ ] 9. CloudFormation stacks for AgentCore Runtime deployment (YAML, split into two templates)
+  - [ ] 9.1 Author the two parameterized CloudFormation templates
+    - **Template A — ECR stack (`infra/cloudformation/ecr.yaml`), deployed first:** contains only `AWS::ECR::Repository` (scan-on-push enabled, lifecycle policy); outputs `RepositoryUri` and `RepositoryArn`
+    - **Template B — Runtime stack (`infra/cloudformation/runtime.yaml`), deployed after the image is pushed:** contains `AWS::IAM::Role` (execution role scoped to `secretsmanager:GetSecretValue` on the single secret ARN **and** ECR pull permissions scoped to the `EcrRepositoryArn` parameter); `AWS::BedrockAgentCore::Runtime` (`ContainerConfiguration.ContainerUri` from the `ImageUri` parameter, `ProtocolConfiguration`=MCP, `CustomJWTAuthorizer` inbound auth via IdP discovery URL + allowed client IDs/audiences, `AFTERMARKET_SECRET_ID` env pointer, `NetworkMode`); `AWS::BedrockAgentCore::RuntimeEndpoint`
+    - The runtime stack references the ECR repo **by parameter** (`ImageUri`, `EcrRepositoryArn`), NOT via `Export`/`ImportValue`; the Secrets Manager secret is **referenced by `SecretArn`** (not created)
+    - Parameterize Template B: environment (`test`/`prod`), `ImageUri` (pushed image), `EcrRepositoryArn` (from Template A), `SecretArn`, IdP discovery URL, allowed client IDs, network mode (`Public`/`VPC`)
     - _Requirements: 9.1, 9.2, 11.1, 11.2, 11.3, 12.1, 12.2_
 
   - [ ] 9.2 Build and push the container image to ECR
-    - Build the ARM64 image and push to the ECR repository; capture the image URI/tag for the stack parameter
+    - The ECR repository now comes from Template A: deploy `ecr.yaml` first, then build the ARM64 image and push it to the stack's `RepositoryUri`; capture the resulting image URI/tag for `runtime.yaml`'s `ImageUri` parameter
     - _Requirements: 12.2_
 
 - [ ] 10. [MANUAL] Inbound auth (Cognito/OIDC) setup
@@ -157,13 +155,14 @@ Single tool `domain_list` (`/domain/list`), deployed on AgentCore Runtime via Cl
   - _Requirements: 11.1, 11.2, 11.3_
 
 - [ ] 11. Deploy the stack and obtain the Runtime endpoint
-  - [ ] 11.1 Author a bash script to deploy the CloudFormation stack
-    - Create an executable bash script (e.g., `scripts/deploy-stack.sh`) that deploys the Milestone 1 CloudFormation template (from Task 9.1, e.g., `infra/cloudformation/agentcore-mcp.yaml`) and prints the AgentCore Runtime ARN and invocation endpoint on success
+  - [ ] 11.1 Author a bash script to deploy the two CloudFormation stacks
+    - Create an executable bash script (e.g., `scripts/deploy-stack.sh`) that deploys the two Milestone 1 CloudFormation templates in order (from Task 9.1: `infra/cloudformation/ecr.yaml` then `infra/cloudformation/runtime.yaml`) and prints the AgentCore Runtime ARN and invocation endpoint on success
     - Use `set -euo pipefail`, a usage/comment header, and rely on the ambient AWS CLI credential chain (env vars / named profile / active SSO) — the script MUST NOT embed, prompt for, or manage AWS credentials (the user provides them manually in the terminal)
-    - Accept parameters via env vars and/or CLI flags with documented defaults, failing fast with a clear message when a required value is missing: stack name, AWS region, Environment (`test`/`prod`), container image URI/tag, secret ARN, IdP discovery URL, allowed client IDs, network mode (`Public`/`VPC`)
-    - Preflight: verify `aws` CLI is present and `aws sts get-caller-identity` succeeds; verify the template file exists (clear message pointing to Task 9.1 if absent); run `aws cloudformation validate-template`
-    - Deploy idempotently with `aws cloudformation deploy` (create-or-update) using `--capabilities CAPABILITY_NAMED_IAM`, `--parameter-overrides`, `--region`, and tags
-    - After deploy, read stack outputs via `aws cloudformation describe-stacks --query` and print the Runtime ARN and the canonical invocation URL `https://bedrock-agentcore.<region>.amazonaws.com/runtimes/<URL-encoded-ARN>/invocations?qualifier=DEFAULT` (URL-encode the ARN in the script); never echo secrets; use safe quoting; verify with `bash -n` and shellcheck if available
+    - Accept parameters via env vars and/or CLI flags with documented defaults, failing fast with a clear message when a required value is missing: stack names, AWS region, Environment (`test`/`prod`), container image URI/tag, secret ARN, IdP discovery URL, allowed client IDs, network mode (`Public`/`VPC`)
+    - Preflight: verify `aws` CLI is present and `aws sts get-caller-identity` succeeds; verify both template files exist (clear message pointing to Task 9.1 if absent); run `aws cloudformation validate-template` on both templates
+    - Deploy in order: (1) deploy `ecr.yaml` (stack A) idempotently with `aws cloudformation deploy`, then read its outputs (`RepositoryUri`/`RepositoryArn`) via `aws cloudformation describe-stacks --query`; (2) image build/push into that `RepositoryUri` happens per Task 9.2; (3) deploy `runtime.yaml` (stack B) idempotently passing `ImageUri` + `EcrRepositoryArn` (from stack A) + `SecretArn` + IdP discovery URL + allowed client IDs + network mode via `--parameter-overrides`
+    - Use `--capabilities CAPABILITY_NAMED_IAM` for the runtime stack (the ECR stack needs no IAM capability); pass `--region` and tags to both `aws cloudformation deploy` calls
+    - After the runtime deploy, read stack outputs via `aws cloudformation describe-stacks --query` and print the Runtime ARN and the canonical invocation URL `https://bedrock-agentcore.<region>.amazonaws.com/runtimes/<URL-encoded-ARN>/invocations?qualifier=DEFAULT` (URL-encode the ARN in the script); never echo secrets; use safe quoting; verify with `bash -n` and shellcheck if available
     - _Requirements: 9.1, 12.2_
 
   - [ ] 11.2 [MANUAL] Run the deploy script and capture the Runtime endpoint
