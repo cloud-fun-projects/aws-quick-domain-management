@@ -108,8 +108,8 @@ Single tool `domain_list` (`/domain/list`), deployed on AgentCore Runtime via Cl
     - Run the server locally; use the MCP Inspector to confirm `tools/list` shows `domain_list` and `tools/call` returns data
     - _Requirements: 12.1, 14.3_
 
-- [ ] 8. Containerize the MCP server (ARM64)
-  - [ ] 8.1 Author an ARM64-compatible Dockerfile
+- [x] 8. Containerize the MCP server (ARM64)
+  - [x] 8.1 Author an ARM64-compatible Dockerfile
     - Base on a Python 3.12 image; install deps; expose `8000`; run the FastMCP server on `0.0.0.0:8000`
     - _Requirements: 12.1, 12.2_
 

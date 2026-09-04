@@ -140,6 +140,25 @@
         "chatSessionId": "sess_0a40ffc8-0569-4708-8c2d-280eab964bef",
         "timestamp": 1788545727519
       }
+    ],
+    "8.1 Author an ARM64-compatible Dockerfile": [
+      {
+        "executionId": "9e6da719-b84d-4e92-8a0f-6c159b730df3",
+        "chatSessionId": "sess_0a40ffc8-0569-4708-8c2d-280eab964bef",
+        "timestamp": 1788547534697
+      },
+      {
+        "executionId": "9e6da719-b84d-4e92-8a0f-6c159b730df3",
+        "chatSessionId": "sess_0a40ffc8-0569-4708-8c2d-280eab964bef",
+        "timestamp": 1788547786963
+      }
+    ],
+    "8. Containerize the MCP server (ARM64)": [
+      {
+        "executionId": "9e6da719-b84d-4e92-8a0f-6c159b730df3",
+        "chatSessionId": "sess_0a40ffc8-0569-4708-8c2d-280eab964bef",
+        "timestamp": 1788547786997
+      }
     ]
   }
 }
