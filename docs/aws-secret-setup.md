@@ -165,6 +165,60 @@ aws secretsmanager get-secret-value \
 - The `AftermarketClient` injects those as HTTP Basic auth (public = login, secret = password) on outbound calls.
 - The AgentCore Runtime **execution role** must be allowed `secretsmanager:GetSecretValue` on this secret's ARN
   (this is created/scoped by the CloudFormation stack in Task 9).
+- The `SecretsProvider` is created with an explicit **region** resolved by the server (see below), so the
+  Secrets Manager client always knows which region to call.
+
+## Region and running locally
+
+Secrets Manager is region-scoped, so the app must know the region your secret lives in. The server resolves
+the region in this order (`build_client()` -> `_region_name()` in `src/aftermarket_mcp/server.py`):
+
+1. `AWS_REGION`
+2. `AWS_DEFAULT_REGION`
+3. otherwise `None`, which falls back to boto3's default resolution (shared config / active profile / SSO).
+
+> **Why both variables?** botocore only reads `AWS_DEFAULT_REGION` from the environment, while the AWS CLI and
+> many shells export `AWS_REGION`. The server checks `AWS_REGION` first and passes the region explicitly to the
+> Secrets Manager client, so either variable works. If neither is set and no profile/region is configured, a
+> tool call fails with `botocore ... "You must specify a region."`
+
+### Local end-to-end run
+
+Set the region and the secret id in the **same terminal** that runs the server, with AWS credentials active
+(`aws sts get-caller-identity` should succeed and your identity needs `secretsmanager:GetSecretValue` on the
+secret):
+
+```bash
+cd domain-management
+source .venv/bin/activate            # or: python3 -m venv .venv && source .venv/bin/activate && pip install -e '.[dev]'
+
+export AWS_REGION=eu-central-1                       # region where the secret lives
+export AFTERMARKET_SECRET_ID=aftermarket/api-credentials   # secret name or ARN
+# AWS credentials must be active in this shell (env vars / named profile / SSO)
+
+MCP_PORT=8123 python -m aftermarket_mcp
+```
+
+Then, from another terminal, initialize and call `domain_list`:
+
+```bash
+# initialize
+curl -s -X POST http://127.0.0.1:8123/mcp \
+  -H 'Content-Type: application/json' \
+  -H 'Accept: application/json, text/event-stream' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"cli","version":"0.0.1"}}}'
+
+# call domain_list (no params)
+curl -s -X POST http://127.0.0.1:8123/mcp \
+  -H 'Content-Type: application/json' \
+  -H 'Accept: application/json, text/event-stream' \
+  -d '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"domain_list","arguments":{}}}'
+```
+
+A successful call returns the account's domain list in the result (an empty list if the account has no
+domains). Common errors: `Error_API_Authorization` (wrong aftermarket key/secret values in the secret) or a
+credential-retrieval error (wrong `AFTERMARKET_SECRET_ID`, wrong region, or missing
+`secretsmanager:GetSecretValue` permission).
 
 ## Security notes
 
