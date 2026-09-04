@@ -73,8 +73,8 @@ Single tool `domain_list` (`/domain/list`), deployed on AgentCore Runtime via Cl
     - **Validates: Requirements 10.1, 10.2**
     - Tag: `Feature: aftermarket-quick-mcp-server, Property 8`
 
-- [ ] 5. Envelope mapping sufficient for `domain_list`
-  - [ ] 5.1 Implement Envelope model and success/error mapper (baseline)
+- [x] 5. Envelope mapping sufficient for `domain_list`
+  - [x] 5.1 Implement Envelope model and success/error mapper (baseline)
     - Implement `Envelope.from_raw`, `map_result`: `ok != 0` returns `data`; `ok == 0` returns an MCP error including `status`, `errtype`, `error`
     - _Requirements: 7.1, 7.2_
 

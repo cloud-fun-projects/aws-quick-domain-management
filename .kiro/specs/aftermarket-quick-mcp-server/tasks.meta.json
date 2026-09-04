@@ -90,6 +90,25 @@
         "chatSessionId": "sess_0a40ffc8-0569-4708-8c2d-280eab964bef",
         "timestamp": 1788542662918
       }
+    ],
+    "5.1 Implement Envelope model and success/error mapper (baseline)": [
+      {
+        "executionId": "006e830d-9f6f-414e-8409-d68e8ee09339",
+        "chatSessionId": "sess_0a40ffc8-0569-4708-8c2d-280eab964bef",
+        "timestamp": 1788542884964
+      },
+      {
+        "executionId": "006e830d-9f6f-414e-8409-d68e8ee09339",
+        "chatSessionId": "sess_0a40ffc8-0569-4708-8c2d-280eab964bef",
+        "timestamp": 1788543870111
+      }
+    ],
+    "5. Envelope mapping sufficient for `domain_list`": [
+      {
+        "executionId": "006e830d-9f6f-414e-8409-d68e8ee09339",
+        "chatSessionId": "sess_0a40ffc8-0569-4708-8c2d-280eab964bef",
+        "timestamp": 1788543870138
+      }
     ]
   }
 }
