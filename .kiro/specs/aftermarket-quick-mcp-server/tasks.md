@@ -83,12 +83,12 @@ Single tool `domain_list` (`/domain/list`), deployed on AgentCore Runtime via Cl
     - **Validates: Requirements 7.1 (domain_list slice of 1.2)**
     - Tag: `Feature: aftermarket-quick-mcp-server, Property 1`
 
-- [ ] 6. Wire `domain_list` end-to-end and add credential-redaction logging
-  - [ ] 6.1 Connect registry → client → mapper for domain_list callTool
+- [x] 6. Wire `domain_list` end-to-end and add credential-redaction logging
+  - [x] 6.1 Connect registry → client → mapper for domain_list callTool
     - Implement the `tools/call` handler path for `domain_list` (no validation breadth, no paid flow)
     - _Requirements: 1.2, 7.1, 14.3_
 
-  - [ ] 6.2 Add structured logging with credential/token redaction
+  - [x] 6.2 Add structured logging with credential/token redaction
     - Implement `redact()` and structured request logs (tool name, param keys, outcome, status/errtype, latency)
     - Ensure API credentials, bearer tokens, and Authorization headers are never logged
     - _Requirements: 9.3_

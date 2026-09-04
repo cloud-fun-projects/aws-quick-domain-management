@@ -109,6 +109,37 @@
         "chatSessionId": "sess_0a40ffc8-0569-4708-8c2d-280eab964bef",
         "timestamp": 1788543870138
       }
+    ],
+    "6.1 Connect registry → client → mapper for domain_list callTool": [
+      {
+        "executionId": "c9f7785b-9301-4242-b376-b283d4621fc3",
+        "chatSessionId": "sess_0a40ffc8-0569-4708-8c2d-280eab964bef",
+        "timestamp": 1788544406352
+      },
+      {
+        "executionId": "c9f7785b-9301-4242-b376-b283d4621fc3",
+        "chatSessionId": "sess_0a40ffc8-0569-4708-8c2d-280eab964bef",
+        "timestamp": 1788545243125
+      }
+    ],
+    "6.2 Add structured logging with credential/token redaction": [
+      {
+        "executionId": "c9f7785b-9301-4242-b376-b283d4621fc3",
+        "chatSessionId": "sess_0a40ffc8-0569-4708-8c2d-280eab964bef",
+        "timestamp": 1788545247547
+      },
+      {
+        "executionId": "c9f7785b-9301-4242-b376-b283d4621fc3",
+        "chatSessionId": "sess_0a40ffc8-0569-4708-8c2d-280eab964bef",
+        "timestamp": 1788545727483
+      }
+    ],
+    "6. Wire `domain_list` end-to-end and add credential-redaction logging": [
+      {
+        "executionId": "c9f7785b-9301-4242-b376-b283d4621fc3",
+        "chatSessionId": "sess_0a40ffc8-0569-4708-8c2d-280eab964bef",
+        "timestamp": 1788545727519
+      }
     ]
   }
 }
