@@ -194,6 +194,27 @@
         "chatSessionId": "sess_0a40ffc8-0569-4708-8c2d-280eab964bef",
         "timestamp": 1788555114193
       }
+    ],
+    "10. [MANUAL] Inbound auth (Cognito/OIDC) setup": [
+      {
+        "executionId": "1675e0fe-9d56-4e0d-91c5-ea8592c3c67b",
+        "chatSessionId": "sess_0a40ffc8-0569-4708-8c2d-280eab964bef",
+        "timestamp": 1788559396608
+      }
+    ],
+    "9.1 Author the two parameterized CloudFormation templates": [
+      {
+        "executionId": "1675e0fe-9d56-4e0d-91c5-ea8592c3c67b",
+        "chatSessionId": "sess_0a40ffc8-0569-4708-8c2d-280eab964bef",
+        "timestamp": 1788559398097
+      }
+    ],
+    "11.1 Author a bash script to deploy the two CloudFormation stacks": [
+      {
+        "executionId": "1675e0fe-9d56-4e0d-91c5-ea8592c3c67b",
+        "chatSessionId": "sess_0a40ffc8-0569-4708-8c2d-280eab964bef",
+        "timestamp": 1788559402364
+      }
     ]
   }
 }
