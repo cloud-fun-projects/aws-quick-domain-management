@@ -7,6 +7,25 @@
         "chatSessionId": "sess_0a40ffc8-0569-4708-8c2d-280eab964bef",
         "timestamp": 1788535910129
       }
+    ],
+    "1.1 Create project structure and dependencies": [
+      {
+        "executionId": "f4e65432-fe0d-42e9-86bd-9948a3ff4a94",
+        "chatSessionId": "sess_0a40ffc8-0569-4708-8c2d-280eab964bef",
+        "timestamp": 1788538295477
+      },
+      {
+        "executionId": "f4e65432-fe0d-42e9-86bd-9948a3ff4a94",
+        "chatSessionId": "sess_0a40ffc8-0569-4708-8c2d-280eab964bef",
+        "timestamp": 1788538573898
+      }
+    ],
+    "1.2 Implement FastMCP stateless streamable-HTTP server entrypoint": [
+      {
+        "executionId": "f4e65432-fe0d-42e9-86bd-9948a3ff4a94",
+        "chatSessionId": "sess_0a40ffc8-0569-4708-8c2d-280eab964bef",
+        "timestamp": 1788538577329
+      }
     ]
   }
 }

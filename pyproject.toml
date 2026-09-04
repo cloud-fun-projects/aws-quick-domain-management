@@ -1,0 +1,41 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "aftermarket-mcp"
+version = "0.1.0"
+description = "Remote MCP server bridging the aftermarket.pl domain-marketplace REST API to Amazon Quick, built on Python 3.12 + FastMCP and hosted on AWS Bedrock AgentCore Runtime."
+readme = "README.md"
+requires-python = ">=3.12"
+license = { text = "Proprietary" }
+
+dependencies = [
+    # MCP Python SDK — provides FastMCP (server framework + streamable HTTP transport).
+    "mcp>=1.2.0",
+    # Official aftermarket.pl Python client (wraps Basic-auth HTTP calls to https://json.aftermarket.pl/).
+    # TODO: verify the exact PyPI distribution name for the official aftermarket.pl client.
+    #       The design references the import/package "aftermarketpl-api-python"; the published
+    #       distribution name on PyPI may differ (e.g. "aftermarketpl-api" or an org-scoped name).
+    #       Confirm before running an install and adjust this line accordingly.
+    "aftermarketpl-api-python",
+    # AWS SDK for Secrets Manager access.
+    "boto3>=1.34.0",
+    # Input validation + JSON-schema generation.
+    "pydantic>=2",
+    "jsonschema>=4",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8",
+    # Property-based testing library used by the design's Testing Strategy.
+    "hypothesis>=6",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/aftermarket_mcp"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
