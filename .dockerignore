@@ -1,0 +1,49 @@
+# Keep the build context minimal and secret-free.
+# NOTE: README.md is intentionally NOT ignored — pyproject.toml declares
+#       `readme = "README.md"`, so `pip install .` fails without it.
+
+# Version control
+.git
+.gitignore
+
+# Virtual environments
+.venv
+venv
+env
+ENV
+
+# Python caches / bytecode
+__pycache__
+*.py[cod]
+*$py.class
+*.egg-info
+*.egg
+.eggs
+
+# Test / coverage / type-checker caches
+.pytest_cache
+.hypothesis
+.coverage
+.coverage.*
+htmlcov
+.tox
+.mypy_cache
+.ruff_cache
+
+# Build artifacts
+build
+dist
+*.whl
+
+# Spec / docs / local dev files not needed at runtime
+.kiro
+tests
+docs
+aftermarket-api-docs.md
+aftermarket-domain-management.md
+Dockerfile
+.dockerignore
+
+# OS / editor cruft
+.DS_Store
+*.swp
