@@ -27,6 +27,9 @@ from __future__ import annotations
 import os
 
 from mcp.server.fastmcp import FastMCP
+from mcp.server.fastmcp.tools.base import Tool
+
+from aftermarket_mcp.registry import ToolSpec, catalog, json_schema_for
 
 # AgentCore Runtime container contract defaults. These are the values AgentCore
 # Runtime expects (0.0.0.0:8000, POST /mcp); they are overridable via env vars
@@ -68,20 +71,81 @@ def _mcp_path() -> str:
     return path
 
 
-def register_tools(mcp: FastMCP) -> None:
-    """Extension point for registering the curated MCP tool catalog.
+# Placeholder sentinel message returned by tools/call until Task 6 wires the
+# real registry -> client -> mapper path. Kept distinctive so it is obvious the
+# outbound call is intentionally not yet implemented.
+_NOT_WIRED_MESSAGE = (
+    "Tool '{name}' (aftermarket function '{api_function}') is registered for "
+    "discovery but its execution is not yet implemented. The registry -> "
+    "aftermarket client -> envelope mapper path is wired in a later task "
+    "(Task 6). No outbound call to aftermarket.pl was made."
+)
 
-    Intentionally a no-op for Task 1.2: the transport entrypoint is proven with
-    an empty tool set. Later tasks (2.1 registers ``domain_list``; 6.1 wires the
-    end-to-end call path; Milestones 2-3 add the rest of the catalog) implement
-    this function by registering ToolSpec-driven tools on ``mcp`` so that
-    ``tools/list`` and ``tools/call`` expose the fixed catalog. Keeping this seam
-    here means later tasks plug in the registry without restructuring the
-    server entrypoint.
+
+def _make_placeholder_handler(spec: ToolSpec):
+    """Build a Task-6 placeholder ``tools/call`` handler for one tool.
+
+    The handler takes no declared parameters and raises immediately, so no
+    outbound aftermarket call is attempted. FastMCP surfaces the raised error
+    as a clear MCP tool error. Task 6 replaces this with the real
+    validate -> client -> envelope-map path; the tool's discovery metadata
+    (name, description, generated input schema) is unaffected because that is
+    set independently from the ToolSpec below.
     """
-    # No tools registered yet. FastMCP still serves tools/list (empty) and
-    # tools/call over the streamable-HTTP transport.
-    return None
+
+    # No return annotation on purpose: it keeps FastMCP from deriving an
+    # output schema from this placeholder (the real output shape is defined by
+    # the envelope mapper in Task 6, not by this stub).
+    async def _handler():
+        # NotImplementedError message is wrapped by FastMCP into an MCP tool
+        # error result, clearly signalling "not yet wired (Task 6)".
+        raise NotImplementedError(
+            _NOT_WIRED_MESSAGE.format(name=spec.name, api_function=spec.api_function)
+        )
+
+    _handler.__name__ = spec.name
+    _handler.__doc__ = spec.description
+    return _handler
+
+
+def _register_tool_spec(mcp: FastMCP, spec: ToolSpec) -> None:
+    """Register one :class:`ToolSpec` on the FastMCP server.
+
+    Discovery (``tools/list``) is made fully correct here: the tool's name,
+    description, and the JSON input schema generated from the ToolSpec's params
+    (:func:`json_schema_for`) are exposed. ``tools/call`` is a deliberate
+    Task-6 placeholder that raises a clear "not yet implemented" error rather
+    than making a real API call, keeping the seam clean for Task 6 to swap in
+    the registry -> client -> mapper path.
+    """
+    handler = _make_placeholder_handler(spec)
+    # Build the internal Tool via from_function (giving us valid fn_metadata),
+    # then override the generated parameters with the ToolSpec-derived JSON
+    # schema so tools/list reflects the design's schema, not the placeholder's
+    # (empty) signature.
+    tool = Tool.from_function(handler, name=spec.name, description=spec.description)
+    tool = tool.model_copy(update={"parameters": json_schema_for(spec)})
+    mcp._tool_manager._tools[spec.name] = tool
+
+
+def register_tools(mcp: FastMCP) -> None:
+    """Register the curated MCP tool catalog on the server.
+
+    Task 2.1: registers every :class:`ToolSpec` in the registry
+    :func:`~aftermarket_mcp.registry.catalog` (currently just ``domain_list``)
+    so ``tools/list`` exposes each tool's name, description, and generated JSON
+    input schema (Requirements 1.1, 1.3, 14.3, 15.1). The set is fixed for the
+    duration of a Quick registration; extending it means adding ToolSpec
+    entries to the registry's ``CATALOG`` and redeploying (Requirement 15.1).
+
+    ``tools/call`` handlers are Task-6 placeholders (see
+    :func:`_make_placeholder_handler`): they raise a clear "not yet
+    implemented" error instead of performing a real outbound call. Task 6
+    replaces the placeholder with the registry -> aftermarket client ->
+    envelope mapper path without touching this discovery wiring.
+    """
+    for spec in catalog():
+        _register_tool_spec(mcp, spec)
 
 
 def create_server() -> FastMCP:
