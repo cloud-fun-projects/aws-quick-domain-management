@@ -1,0 +1,334 @@
+# Implementation Plan: Aftermarket Quick MCP Server
+
+## Overview
+
+The implementation is sequenced as a **walking skeleton first, then additive breadth**, exactly matching the design's "Phased Delivery" section. Milestone 1 builds a single tool (`domain_list`) end-to-end — FastMCP stateless streamable HTTP, Secrets Manager + Basic-auth injection, envelope mapping, containerization, CloudFormation deployment on AgentCore Runtime, inbound OAuth/JWT, and Quick registration verified in **both** chat and Automate. All shared plumbing is built once here and inherited by later milestones. Milestone 2 adds read-only breadth (remaining read tools + four `/check/*` previews, full error mapping, full input validation). Milestone 3 adds write + paid operations with the signed confirmation-token two-step flow.
+
+Implementation language: **Python 3.12** (chosen in the design; no language selection needed).
+
+Tasks marked `[MANUAL]` require console/manual steps and may need the user (Quick connector registration, Cognito/OIDC setup, and chat/Automate verification). Coding agents should prepare all artifacts and instructions for these steps.
+
+Property-based tests reference the 11 Correctness Properties in the design and are tagged `Feature: aftermarket-quick-mcp-server, Property {n}`.
+
+## Tasks
+
+---
+
+## MILESTONE 1 — Walking skeleton (BUILD FIRST)
+
+Single tool `domain_list` (`/domain/list`), deployed on AgentCore Runtime via CloudFormation, verified in Quick chat AND Quick Automate. Excludes: cost-check/confirmation, write/paid ops, full validation breadth, rest of catalog.
+
+- [ ] 1. Scaffold Python 3.12 project and FastMCP stateless server
+  - [ ] 1.1 Create project structure and dependencies
+    - Create Python 3.12 project layout (`src/aftermarket_mcp/`, `tests/`, `pyproject.toml`)
+    - Add dependencies: MCP Python SDK (FastMCP), `aftermarketpl-api-python`, `boto3`, `pydantic`/`jsonschema`
+    - Configure test tooling (pytest + a property-based testing library such as Hypothesis)
+    - _Requirements: 12.1_
+
+  - [ ] 1.2 Implement FastMCP stateless streamable-HTTP server entrypoint
+    - Configure FastMCP with `stateless_http=True`, listen on `0.0.0.0:8000`, serve `POST /mcp`
+    - Wire `tools/list` and `tools/call` dispatch
+    - _Requirements: 12.1, 12.2, 14.3, 15.1_
+
+  - [ ]* 1.3 Write smoke test that the server starts and serves /mcp
+    - Assert the container/app listens on `0.0.0.0:8000` and responds to `POST /mcp` for `tools/list`
+    - _Requirements: 12.1, 12.2_
+
+- [ ] 2. Minimal Tool Registry with `domain_list` and schema generation
+  - [ ] 2.1 Implement ToolSpec/ParamSpec descriptors and JSON-schema generation
+    - Implement `ParamType`, `ParamSpec`, `ToolSpec` dataclasses and `json_schema_for(tool)`
+    - Register the single `domain_list` ToolSpec mapped to `/domain/list` with its params
+    - Return name, description, and generated input schema from `listTools`
+    - _Requirements: 1.1, 1.3, 14.3, 15.1_
+
+  - [ ]* 2.2 Write property test for tool schema generation
+    - **Property 3: Tool schemas describe name, description, and parameters**
+    - **Validates: Requirements 1.3, 14.3** (M1 scope: only `domain_list` present; the remaining schema requirements 2.3, 3.3, 4.3, 5.3 are re-covered when those tools are added in tasks 16–18 and 23–24)
+    - Tag: `Feature: aftermarket-quick-mcp-server, Property 3`
+
+  - [ ]* 2.3 Write property test for tool discoverability
+    - **Property 11: Every curated tool is discoverable**
+    - **Validates: Requirements 14.3, 15.1**
+    - Tag: `Feature: aftermarket-quick-mcp-server, Property 11`
+
+- [ ] 3. Secrets Manager integration (fetch + in-process cache)
+  - [ ] 3.1 Implement SecretsProvider with caching and invalidate()
+    - Implement `get()` with TTL cache reading `AWSCURRENT` via `boto3` `get_secret_value`
+    - Implement `invalidate()` for auth-failure refetch; expose `Credentials {public, secret}`
+    - On retrieval failure, raise a typed error mapped to a credential-retrieval MCP error that discloses no values
+    - _Requirements: 9.1, 9.2, 9.4_
+
+  - [ ]* 3.2 Write unit test for credential-retrieval-failure path
+    - Assert a Secrets fetch failure yields a credential-retrieval error with no secret values in the message
+    - _Requirements: 9.4_
+
+- [ ] 4. Aftermarket API client with Basic-auth injection
+  - [ ] 4.1 Implement AftermarketClient wrapping the official library
+    - Wrap `aftermarketpl-api-python`; on each call fetch credentials, inject HTTP Basic (public=login, secret=password)
+    - Target base URL `https://json.aftermarket.pl/` with the mapped function name appended
+    - _Requirements: 10.1, 10.2, 1.2_
+
+  - [ ]* 4.2 Write property test for well-formed outbound request with Basic auth
+    - **Property 8: Outbound requests are well-formed with injected Basic auth**
+    - **Validates: Requirements 10.1, 10.2**
+    - Tag: `Feature: aftermarket-quick-mcp-server, Property 8`
+
+- [ ] 5. Envelope mapping sufficient for `domain_list`
+  - [ ] 5.1 Implement Envelope model and success/error mapper (baseline)
+    - Implement `Envelope.from_raw`, `map_result`: `ok != 0` returns `data`; `ok == 0` returns an MCP error including `status`, `errtype`, `error`
+    - _Requirements: 7.1, 7.2_
+
+  - [ ]* 5.2 Write property test for success-envelope mapping
+    - **Property 1: Success envelope yields data result**
+    - **Validates: Requirements 7.1 (domain_list slice of 1.2)**
+    - Tag: `Feature: aftermarket-quick-mcp-server, Property 1`
+
+- [ ] 6. Wire `domain_list` end-to-end and add credential-redaction logging
+  - [ ] 6.1 Connect registry → client → mapper for domain_list callTool
+    - Implement the `tools/call` handler path for `domain_list` (no validation breadth, no paid flow)
+    - _Requirements: 1.2, 7.1, 14.3_
+
+  - [ ] 6.2 Add structured logging with credential/token redaction
+    - Implement `redact()` and structured request logs (tool name, param keys, outcome, status/errtype, latency)
+    - Ensure API credentials, bearer tokens, and Authorization headers are never logged
+    - _Requirements: 9.3_
+
+  - [ ]* 6.3 Write property test that credentials never appear in outputs
+    - **Property 10: Credentials never appear in results, errors, or logs**
+    - **Validates: Requirements 9.3, 8.7**
+    - Tag: `Feature: aftermarket-quick-mcp-server, Property 10`
+
+  - [ ]* 6.4 Write integration test for Basic-auth injection (mocked aftermarket + Secrets)
+    - Assert `domain_list` produces an outbound call with injected Basic auth and maps `data` back
+    - _Requirements: 10.1, 1.2, 7.1_
+
+- [ ] 7. Checkpoint - Milestone 1 local verification
+  - Ensure all tests pass, ask the user if questions arise.
+  - [ ]* 7.1 Verify locally with the MCP Inspector
+    - Run the server locally; use the MCP Inspector to confirm `tools/list` shows `domain_list` and `tools/call` returns data
+    - _Requirements: 12.1, 14.3_
+
+- [ ] 8. Containerize the MCP server (ARM64)
+  - [ ] 8.1 Author an ARM64-compatible Dockerfile
+    - Base on a Python 3.12 image; install deps; expose `8000`; run the FastMCP server on `0.0.0.0:8000`
+    - _Requirements: 12.1, 12.2_
+
+  - [ ]* 8.2 Write a container smoke test
+    - Build the image; assert the container starts, listens on `0.0.0.0:8000`, and serves `POST /mcp`
+    - _Requirements: 12.1, 12.2_
+
+- [ ] 9. CloudFormation stack for AgentCore Runtime deployment (YAML)
+  - [ ] 9.1 Author the parameterized CloudFormation template
+    - `AWS::ECR::Repository`; `AWS::SecretsManager::Secret` (or a parameter referencing an existing secret ARN)
+    - `AWS::IAM::Role` execution role scoped to `secretsmanager:GetSecretValue` on the single secret ARN
+    - `AWS::BedrockAgentCore::Runtime` (`AgentRuntimeArtifact`=ECR image, `ProtocolConfiguration`=MCP, `NetworkConfiguration`=Public for test, `EnvironmentVariables`, `RoleArn`, `Tags`)
+    - `AWS::BedrockAgentCore::RuntimeEndpoint`
+    - `AuthorizerConfiguration` (inbound JWT/OAuth: IdP discovery URL + allowed clients/audiences)
+    - Parameterize: environment (`test`/`prod`), image URI/tag, secret ARN, IdP discovery URL, allowed client IDs, network mode (`Public`/`VPC`)
+    - _Requirements: 9.1, 9.2, 11.1, 11.2, 11.3, 12.1, 12.2_
+
+  - [ ] 9.2 Build and push the container image to ECR
+    - Build the ARM64 image and push to the ECR repository; capture the image URI/tag for the stack parameter
+    - _Requirements: 12.2_
+
+- [ ] 10. [MANUAL] Inbound auth (Cognito/OIDC) setup
+  - Create/configure a Cognito user pool (or other OIDC IdP) and an app client for Quick (Authorization Code + PKCE, S256)
+  - Record the discovery URL, allowed audiences (RFC 8707 binding), and allowed client IDs; wire them into the Runtime `AuthorizerConfiguration` parameters
+  - _Requirements: 11.1, 11.2, 11.3_
+
+- [ ] 11. Deploy the stack and obtain the Runtime endpoint
+  - [ ] 11.1 Author a bash script to deploy the CloudFormation stack
+    - Create an executable bash script (e.g., `scripts/deploy-stack.sh`) that deploys the Milestone 1 CloudFormation template (from Task 9.1, e.g., `infra/cloudformation/agentcore-mcp.yaml`) and prints the AgentCore Runtime ARN and invocation endpoint on success
+    - Use `set -euo pipefail`, a usage/comment header, and rely on the ambient AWS CLI credential chain (env vars / named profile / active SSO) — the script MUST NOT embed, prompt for, or manage AWS credentials (the user provides them manually in the terminal)
+    - Accept parameters via env vars and/or CLI flags with documented defaults, failing fast with a clear message when a required value is missing: stack name, AWS region, Environment (`test`/`prod`), container image URI/tag, secret ARN, IdP discovery URL, allowed client IDs, network mode (`Public`/`VPC`)
+    - Preflight: verify `aws` CLI is present and `aws sts get-caller-identity` succeeds; verify the template file exists (clear message pointing to Task 9.1 if absent); run `aws cloudformation validate-template`
+    - Deploy idempotently with `aws cloudformation deploy` (create-or-update) using `--capabilities CAPABILITY_NAMED_IAM`, `--parameter-overrides`, `--region`, and tags
+    - After deploy, read stack outputs via `aws cloudformation describe-stacks --query` and print the Runtime ARN and the canonical invocation URL `https://bedrock-agentcore.<region>.amazonaws.com/runtimes/<URL-encoded-ARN>/invocations?qualifier=DEFAULT` (URL-encode the ARN in the script); never echo secrets; use safe quoting; verify with `bash -n` and shellcheck if available
+    - _Requirements: 9.1, 12.2_
+
+  - [ ] 11.2 [MANUAL] Run the deploy script and capture the Runtime endpoint
+    - With AWS credentials set in the terminal, run `scripts/deploy-stack.sh` with the required parameters; confirm the stack reaches CREATE/UPDATE_COMPLETE and record the AgentCore Runtime ARN / invocation endpoint for the Quick connector registration (Task 12)
+    - Depends on Task 9.1 (template), Task 9.2 (image in ECR), and Task 10 (Cognito/OIDC discovery URL + allowed client IDs)
+    - _Requirements: 12.2_
+
+- [ ] 12. [MANUAL] Register in Amazon Quick and verify `domain_list` (Milestone 1 definition of done)
+  - Register the MCP server as a connector in Amazon Quick using the Runtime endpoint and OAuth config
+  - Verify `domain_list` works in **Quick chat**
+  - Verify `domain_list` works in a **Quick Automate workflow**
+  - _Requirements: 14.1, 14.2, 14.3, 11.1_
+
+- [ ] 13. Checkpoint - Milestone 1 complete (walking skeleton proven end-to-end)
+  - Ensure all tests pass, ask the user if questions arise.
+
+---
+
+## MILESTONE 2 — Read-only breadth
+
+Add remaining read tools + four `/check/*` cost-preview tools; complete full envelope/error-type mapping and input validation. Note: adding tools requires an admin reconnect/MCP sync in Quick (Requirement 15).
+
+- [ ] 14. Complete input validation strategy
+  - [ ] 14.1 Implement the Input Validator with type coercion and array parsing
+    - Implement `validate(tool, params)` and `_coerce` for boolean/integer/float/string/array-of-strings
+    - Implement `coerce_array_of_strings` splitting on `[,;\s]+` (commas, semicolons, whitespace) and JSON arrays
+    - Verify required params present; on failure return an MCP error identifying the parameter and withhold the outbound call
+    - Wire the validator into the `tools/call` path before any outbound call
+    - _Requirements: 13.1, 13.2, 13.3, 13.4_
+
+  - [ ]* 14.2 Write property test for validation accept/reject behavior
+    - **Property 6: Input validation accepts well-typed values and rejects the rest without calling out**
+    - **Validates: Requirements 13.1, 13.2, 13.3**
+    - Tag: `Feature: aftermarket-quick-mcp-server, Property 6`
+
+  - [ ]* 14.3 Write property test for separator-invariant array parsing
+    - **Property 7: Array-of-strings parsing is separator-invariant**
+    - **Validates: Requirements 13.4**
+    - Tag: `Feature: aftermarket-quick-mcp-server, Property 7`
+
+  - [ ]* 14.4 Write unit tests for missing-required-parameter cases
+    - Assert missing required params produce parameter-identifying errors and no outbound call
+    - _Requirements: 13.2, 13.3_
+
+- [ ] 15. Complete envelope error-type mapping (full table)
+  - [ ] 15.1 Implement full errtype/status mapping in the Error Mapper
+    - Map every error-table row: `Error_Balance`/402, `Error_Twofactor`/401, `Error_API_Limit`/502, `Error_API_Maintenance`|`Error_API`/503, `Error_Notfound`/404, `Error_Task_Parameter`/400, `Error_API_Authorization`/500, `Error_API_Permission`/500, `Error_Security`/403, 405-family (`Error_Domain_*`/`Error_Contact_*`/`Error_Host_*`) passthrough, `Error_Check_Limit`/405, and generic `ok==0`
+    - Redact credential values in all error text; on `Error_API_Authorization` invalidate the Secrets cache and retry once
+    - _Requirements: 1.4, 7.2, 8.1, 8.2, 8.3, 8.4, 8.5, 8.6, 8.7, 8.8, 8.9, 8.10, 9.3_
+
+  - [ ]* 15.2 Write property test for error-envelope mapping across all errtypes
+    - **Property 2: Error envelope yields an error carrying status, errtype, and error**
+    - **Validates: Requirements 1.4, 7.2, 8.1, 8.2, 8.3, 8.4, 8.5, 8.6, 8.7, 8.8, 8.9, 8.10**
+    - Tag: `Feature: aftermarket-quick-mcp-server, Property 2`
+
+  - [ ]* 15.3 Write example/unit tests for each error-type row
+    - One representative envelope per row in the error-mapping table asserting the surfaced category
+    - _Requirements: 1.4, 8.1, 8.2, 8.3, 8.4, 8.5, 8.6, 8.7, 8.8, 8.9, 8.10_
+
+- [ ] 16. Add remaining Domain Management read tools
+  - [ ] 16.1 Register remaining DM read ToolSpecs and wire callTool
+    - Add `domain_list_count`, `domain_get`, `domain_check`, `domain_price_get`, `domain_pricelist`, `domain_ns_get`, `domain_dns_list`, `domain_expires`, `domain_created`, `domain_authinfo`, `domain_autorenew_get` with params and schemas
+    - `domain_check` surfaces `Error_Check_Limit` as a check-limit error
+    - _Requirements: 1.1, 1.2, 1.3, 1.4_
+
+  - [ ]* 16.2 Write unit tests for DM read tools including check-limit
+    - Assert data passthrough and the `domain_check` check-limit error condition
+    - _Requirements: 1.2, 1.4_
+
+- [ ] 17. Add Order Processing read tools
+  - [ ] 17.1 Register OP read ToolSpecs and wire callTool
+    - Add `order_list` and `order_list_count` with params and schemas
+    - _Requirements: 3.1, 3.2, 3.3_
+
+- [ ] 18. Add four cost-preview `/check/*` tools
+  - [ ] 18.1 Register cost-preview ToolSpecs and wire callTool
+    - Add `check_domain_renew`, `check_domain_reactivate`, `check_domain_contact_set`, `check_order_prolong` mapped to their `/check/*` functions, returning projected cost from `data`
+    - Keep cost-preview coverage limited to these four functions (exclude operation history)
+    - _Requirements: 5.1, 5.2, 5.3, 5.4_
+
+- [ ] 19. [MANUAL] Reconnect/MCP-sync in Quick for the expanded tool set
+  - Trigger an administrator reconnect or MCP synchronization in Quick so the new read/preview tools take effect
+  - _Requirements: 15.1, 15.2_
+
+- [ ] 20. Checkpoint - Milestone 2 complete
+  - Ensure all tests pass, ask the user if questions arise.
+
+---
+
+## MILESTONE 3 — Write + paid operations
+
+Add write tools and the cost-check-before-commit + explicit-confirmation flow using the signed, parameter-bound `confirmation_token` two-step pattern. Handle 402 `Error_Balance` and 401 `Error_Twofactor` as first-class outcomes.
+
+- [ ] 21. Implement the signed confirmation-token mechanism
+  - [ ] 21.1 Implement Confirmation model, issue/verify token, and param binding
+    - Implement `Confirmation`, `hash_params` (canonicalized validated params), `issue_token` (HMAC-signed, opaque, short expiry), `check_token` (signature + not expired + tool + params_hash match)
+    - _Requirements: 6.2, 6.3_
+
+  - [ ]* 21.2 Write property test for confirmation-token round-trip and binding
+    - **Property 5: Confirmation token round-trip and parameter binding**
+    - **Validates: Requirements 6.2, 6.3**
+    - Tag: `Feature: aftermarket-quick-mcp-server, Property 5`
+
+- [ ] 22. Implement the Cost-Check/Confirmation Orchestrator
+  - [ ] 22.1 Implement the two-step preview/commit flow (handle_paid)
+    - No valid token → call `/check/*` (or `/domain/check` for registration), return `requires_confirmation`, `cost_preview`, and `confirmation_token`; withhold commit
+    - Valid unexpired bound token + `confirm: true` → call the committing function and return `data`
+    - Treat registration, renewal, reactivation, paid contact change, and order prolong as Paid_Operations
+    - Ensure 402 `Error_Balance` and 401 `Error_Twofactor` surface as first-class MCP errors on commit
+    - _Requirements: 6.1, 6.2, 6.3, 6.4, 6.5, 8.1, 8.2_
+
+  - [ ]* 22.2 Write property test that paid ops never commit without a valid token
+    - **Property 4: Paid operations never commit without a valid confirmation token**
+    - **Validates: Requirements 6.1, 6.2, 6.3, 6.4, 6.5**
+    - Tag: `Feature: aftermarket-quick-mcp-server, Property 4`
+
+- [ ] 23. Add Domain Management write tools
+  - [ ] 23.1 Register non-paid DM write ToolSpecs and wire callTool
+    - Add `domain_ns_set`, `domain_dns_add`, `domain_dns_remove`, `domain_autorenew_set` with params and schemas
+    - _Requirements: 2.1, 2.2, 2.3_
+
+  - [ ] 23.2 Register paid DM write ToolSpecs through the orchestrator
+    - Add `domain_add` (`is_paid`, preview via `/domain/check`), `domain_renew` (`/check/domain/renew`), `domain_reactivate` (`/check/domain/reactivate`), `domain_contact_set` (`/check/domain/contact/set`)
+    - Route these through `handle_paid` for the two-step flow
+    - _Requirements: 2.1, 2.2, 2.3, 6.1, 6.2, 6.3, 6.4, 6.5_
+
+- [ ] 24. Add Order Processing write tools
+  - [ ] 24.1 Register non-paid OP write ToolSpecs and wire callTool
+    - Add `order_resume`, `order_suspend`, `order_resign` with params and schemas
+    - _Requirements: 4.1, 4.2, 4.3_
+
+  - [ ] 24.2 Register paid OP write ToolSpec through the orchestrator
+    - Add `order_prolong` (`is_paid`, `/check/order/prolong`); route through `handle_paid`
+    - _Requirements: 4.1, 4.3, 6.1, 6.2, 6.3, 6.4, 6.5_
+
+- [ ] 25. Integration tests for auth boundary and the paid two-step flow
+  - [ ]* 25.1 Write integration test for unauthorized-request rejection
+    - **Property 9: Unauthorized requests are rejected with no outbound call**
+    - **Validates: Requirements 11.3**
+    - In a local harness, assert a missing/invalid token yields no dispatch and no outbound call
+    - Tag: `Feature: aftermarket-quick-mcp-server, Property 9`
+
+  - [ ]* 25.2 Write integration test for the Paid_Operation two-step flow (mocked aftermarket + Secrets)
+    - Assert preview returns cost + token and withholds commit; commit occurs only with a valid bound token
+    - _Requirements: 6.1, 6.2, 6.3, 6.4_
+
+  - [ ]* 25.3 Write integration test that tools/list returns the fixed full catalog
+    - Assert all curated tools are present and stable
+    - _Requirements: 15.1, 14.3_
+
+- [ ] 26. [MANUAL] Reconnect/MCP-sync in Quick and verify write/paid flows
+  - Trigger admin reconnect/MCP sync; verify a non-paid write and a paid two-step (preview → confirm) flow in Quick chat and Automate
+  - _Requirements: 15.1, 15.2, 6.1, 6.4, 14.1, 14.2_
+
+- [ ] 27. Final checkpoint - Ensure all tests pass
+  - Ensure all tests pass, ask the user if questions arise.
+
+## Notes
+
+- Tasks marked with `*` are optional (tests) and can be skipped for a faster MVP, but they cover all 11 correctness properties and each error-type row.
+- Tasks marked `[MANUAL]` require console/manual steps (Cognito/OIDC setup, stack deploy, Quick connector registration, chat/Automate verification) and may need the user.
+- Milestone 1 is intentionally minimal: it proves transport, auth, credential, and Quick-integration plumbing end-to-end with a single tool before breadth is added.
+- Milestones 2–3 are largely additive (new ToolSpecs + the confirmation orchestrator); shared infrastructure from Milestone 1 is extended, not replaced.
+- Each task references specific requirements for traceability; every requirement (1–15) and every correctness property (1–11) is covered by at least one task.
+
+## Task Dependency Graph
+
+```json
+{
+  "waves": [
+    { "id": 0, "tasks": ["1.1"] },
+    { "id": 1, "tasks": ["1.2", "2.1", "3.1", "4.1"] },
+    { "id": 2, "tasks": ["1.3", "2.2", "2.3", "3.2", "4.2", "5.1"] },
+    { "id": 3, "tasks": ["5.2", "6.1"] },
+    { "id": 4, "tasks": ["6.2"] },
+    { "id": 5, "tasks": ["6.3", "6.4", "7.1", "8.1"] },
+    { "id": 6, "tasks": ["8.2", "9.1"] },
+    { "id": 7, "tasks": ["9.2"] },
+    { "id": 8, "tasks": ["11.1", "14.1", "15.1"] },
+    { "id": 9, "tasks": ["11.2", "14.2", "14.3", "14.4", "15.2", "15.3", "16.1", "17.1", "18.1"] },
+    { "id": 10, "tasks": ["16.2"] },
+    { "id": 11, "tasks": ["21.1"] },
+    { "id": 12, "tasks": ["21.2", "22.1"] },
+    { "id": 13, "tasks": ["22.2", "23.1", "23.2", "24.1", "24.2"] },
+    { "id": 14, "tasks": ["25.1", "25.2", "25.3"] }
+  ]
+}
+```
