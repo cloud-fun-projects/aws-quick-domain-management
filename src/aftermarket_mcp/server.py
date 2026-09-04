@@ -336,17 +336,34 @@ def _secret_id() -> str:
     return os.environ.get(SECRET_ID_ENV_VAR, "")
 
 
+def _region_name() -> Optional[str]:
+    """Resolve the AWS region for the Secrets Manager client.
+
+    Reads ``AWS_REGION`` first, then ``AWS_DEFAULT_REGION`` as a fallback, so the
+    region works regardless of which of the two environment variables is set
+    (botocore only reads ``AWS_DEFAULT_REGION`` from the environment, while the
+    AWS CLI and many setups export ``AWS_REGION``). Returns ``None`` when neither
+    is set, in which case the SecretsProvider falls back to boto3's default
+    resolution chain (shared config/profile). Passing the region explicitly to
+    the provider also matches how the CloudFormation deployment injects config
+    via environment variables.
+    """
+    region = os.environ.get("AWS_REGION") or os.environ.get("AWS_DEFAULT_REGION")
+    return region or None
+
+
 def build_client() -> AftermarketClient:
     """Construct the shared secrets provider + aftermarket client (no fetch).
 
     Builds a single :class:`SecretsProvider` (pointed at the
-    ``AFTERMARKET_SECRET_ID`` secret) and wraps it in a single
-    :class:`AftermarketClient`. Neither construction touches AWS or the network:
-    the ``SecretsProvider`` builds its boto3 client lazily and fetches
-    credentials only on the first ``get()`` (i.e. the first tool call). This
-    keeps import and :func:`create_server` AWS-free / network-free.
+    ``AFTERMARKET_SECRET_ID`` secret, in the region resolved by
+    :func:`_region_name`) and wraps it in a single :class:`AftermarketClient`.
+    Neither construction touches AWS or the network: the ``SecretsProvider``
+    builds its boto3 client lazily and fetches credentials only on the first
+    ``get()`` (i.e. the first tool call). This keeps import and
+    :func:`create_server` AWS-free / network-free.
     """
-    secrets = SecretsProvider(secret_id=_secret_id())
+    secrets = SecretsProvider(secret_id=_secret_id(), region_name=_region_name())
     return AftermarketClient(secrets)
 
 
