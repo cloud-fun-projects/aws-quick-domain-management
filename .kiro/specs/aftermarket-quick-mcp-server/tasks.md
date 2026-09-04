@@ -102,8 +102,8 @@ Single tool `domain_list` (`/domain/list`), deployed on AgentCore Runtime via Cl
     - Assert `domain_list` produces an outbound call with injected Basic auth and maps `data` back
     - _Requirements: 10.1, 1.2, 7.1_
 
-- [ ] 6A. Deterministic timestamp enrichment (Milestone 1) — applies to `domain_list` now
-  - [ ] 6A.1 Implement deterministic timestamp enrichment
+- [x] 6A. Deterministic timestamp enrichment (Milestone 1) — applies to `domain_list` now
+  - [x] 6A.1 Implement deterministic timestamp enrichment
     - Create a module (e.g., `src/aftermarket_mcp/timestamps.py`) implementing `enrich_timestamps(data, fields)` and `enrich_scalar_epoch(data, field_name, fields)` per the design
     - Convert known epoch fields to `<field>_iso` (ISO-8601 UTC ending in `Z`) and `<field>_formatted` (human-readable UTC string) **alongside** the raw value (never replacing it), using `datetime.fromtimestamp(v, tz=timezone.utc)`
     - Use a single configurable, case-insensitive `EPOCH_FIELDS` set (`expires`, `created`, `expire`, `expiration`, and the `/time/get` and `/future/*` fields); recurse into nested dicts/lists
@@ -112,7 +112,7 @@ Single tool `domain_list` (`/domain/list`), deployed on AgentCore Runtime via Cl
     - Applies to `domain_list` (embedded expiry epochs) now, and to `domain_expires`/`domain_created`/`domain_get`/`future`/`time` tools when added (Tasks 16, and any future/time tools)
     - _Requirements: 16.1, 16.2, 16.3, 16.4, 16.6, 16.7_
 
-  - [ ] 6A.2 Add timestamp guidance to timestamp-returning tool descriptions
+  - [x] 6A.2 Add timestamp guidance to timestamp-returning tool descriptions
     - Update the registry `ToolSpec` descriptions for tools that return timestamps (currently `domain_list`; later `domain_expires`/`domain_created`/`domain_get`, `future/*`, `time/get`) to instruct the agent to use the `*_iso`/`*_formatted` fields and never compute dates from raw epochs
     - _Requirements: 16.5_
 

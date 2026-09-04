@@ -159,6 +159,27 @@
         "chatSessionId": "sess_0a40ffc8-0569-4708-8c2d-280eab964bef",
         "timestamp": 1788547786997
       }
+    ],
+    "6A.1 Implement deterministic timestamp enrichment": [
+      {
+        "executionId": "130cd772-aa4a-4144-9bca-f9d89c7b15b0",
+        "chatSessionId": "sess_0a40ffc8-0569-4708-8c2d-280eab964bef",
+        "timestamp": 1788553054812
+      }
+    ],
+    "6A.2 Add timestamp guidance to timestamp-returning tool descriptions": [
+      {
+        "executionId": "130cd772-aa4a-4144-9bca-f9d89c7b15b0",
+        "chatSessionId": "sess_0a40ffc8-0569-4708-8c2d-280eab964bef",
+        "timestamp": 1788553056041
+      }
+    ],
+    "6A. Deterministic timestamp enrichment (Milestone 1) — applies to `domain_list` now": [
+      {
+        "executionId": "130cd772-aa4a-4144-9bca-f9d89c7b15b0",
+        "chatSessionId": "sess_0a40ffc8-0569-4708-8c2d-280eab964bef",
+        "timestamp": 1788553056065
+      }
     ]
   }
 }
