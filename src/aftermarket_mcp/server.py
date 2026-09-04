@@ -58,6 +58,7 @@ from aftermarket_mcp.observability import (
 )
 from aftermarket_mcp.registry import ToolSpec, catalog, json_schema_for
 from aftermarket_mcp.secrets import SecretsProvider
+from aftermarket_mcp.timestamps import enrich_timestamps
 
 # Environment variable that supplies the AWS Secrets Manager secret id (name or
 # ARN) holding the aftermarket.pl API key pair. No credential VALUE is ever read
@@ -191,6 +192,21 @@ def _make_nonpaid_handler(spec: ToolSpec, client: AftermarketClient) -> ToolHand
             # Success -> data is returned; ok == 0 -> AftermarketError raised
             # here and surfaced by FastMCP as an MCP tool error.
             result = map_result(envelope)
+            # --- Task 6A.1 timestamp enrichment: success path ONLY ---
+            # Deterministically convert known Epoch_Timestamp fields to
+            # ISO-8601 UTC (``*_iso``) + human-readable (``*_formatted``)
+            # Converted_Date fields ALONGSIDE the raw value, before returning
+            # to Quick (Requirement 16). This applies only on a success
+            # envelope (``ok != 0``); error envelopes (``ok == 0``) never reach
+            # here -- map_result raised AftermarketError above -- so the error
+            # path is unaffected and never enriched. domain_list returns a list
+            # of dicts with embedded epoch fields, so the recursive
+            # enrich_timestamps path is used (no scalar-epoch field on the
+            # ToolSpec today; scalar tools are added in Task 16). Enrichment is
+            # a pure transform on the successful result value; logging/behavior
+            # is otherwise identical to Task 6.1/6.2.
+            if envelope.ok != 0:
+                result = enrich_timestamps(result)
             # --- Task 6.2 logging seam: wrap this boundary (end) ---
         except AftermarketError as exc:
             # Aftermarket envelope error: status + errtype are safe to log; the

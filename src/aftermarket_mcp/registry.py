@@ -161,7 +161,11 @@ DOMAIN_LIST = ToolSpec(
     api_function="/domain/list",
     description=(
         "List the domains on the authenticated aftermarket.pl account. "
-        "Read-only; incurs no cost. Returns the account's domain list."
+        "Read-only; incurs no cost. Returns the account's domain list. "
+        "For any expiry or created dates, use the server-provided converted "
+        "date fields (the ISO-8601 UTC '*_iso' and human-readable "
+        "'*_formatted' fields); do not compute or infer dates from the raw "
+        "epoch/timestamp integers."
     ),
     params=(),
     is_paid=False,
