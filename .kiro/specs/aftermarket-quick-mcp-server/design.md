@@ -8,7 +8,7 @@ The server exposes a curated, static set of first-class MCP tools (Domain Manage
 
 The server is implemented in Python using the Python MCP SDK (FastMCP) and the official aftermarket.pl Python client library, and is exposed over remote streamable HTTP transport. It is hosted on AWS Bedrock AgentCore Runtime, a managed service purpose-built to host MCP servers as containerized workloads, which also offloads inbound OAuth/JWT validation to its managed AgentCore Identity layer.
 
-**Requirements coverage:** This overview frames Requirements 1–15. Detailed mappings appear per section below.
+**Requirements coverage:** This overview frames Requirements 1–16. Detailed mappings appear per section below.
 
 ### Technology Stack
 
@@ -23,7 +23,7 @@ The server is implemented in Python using the Python MCP SDK (FastMCP) and the o
 
 ## Phased Delivery
 
-The design below covers the complete feature (all 15 requirements). Delivery is sequenced incrementally as a **walking skeleton** followed by additive breadth, so that the transport, auth, credential, and Quick-integration plumbing is proven end-to-end before the catalog and the paid-operation flow are filled in. All shared infrastructure — MCP streamable-HTTP transport, inbound OAuth/JWT via AgentCore Identity, Secrets Manager credential retrieval + Basic-auth injection, the uniform envelope/error mapper, and the CloudFormation stack — is built once in Milestone 1 and inherited by every tool added later. Milestones 2–3 are therefore largely additive: new `ToolSpec` descriptors plus, for paid operations, the confirmation orchestrator.
+The design below covers the complete feature (all 16 requirements). Delivery is sequenced incrementally as a **walking skeleton** followed by additive breadth, so that the transport, auth, credential, and Quick-integration plumbing is proven end-to-end before the catalog and the paid-operation flow are filled in. All shared infrastructure — MCP streamable-HTTP transport, inbound OAuth/JWT via AgentCore Identity, Secrets Manager credential retrieval + Basic-auth injection, the uniform envelope/error mapper, and the CloudFormation stack — is built once in Milestone 1 and inherited by every tool added later. Milestones 2–3 are therefore largely additive: new `ToolSpec` descriptors plus, for paid operations, the confirmation orchestrator.
 
 ### Milestone 1 — Walking skeleton (PRIORITY, build first)
 
@@ -39,7 +39,9 @@ A single working tool, **`domain_list`** (mapped to `/domain/list`), deployed on
 
 This milestone deliberately **excludes** the cost-check/confirmation flow, all write/paid operations, input-validation breadth, and the rest of the catalog. It exists to prove the transport, auth, credential, and Quick-integration plumbing as fast as possible.
 
-*Primarily exercises Requirements 1 (`domain_list` only), 7, 9, 10, 11, 12, 14.*
+Timestamp enrichment is a small cross-cutting addition that applies from `domain_list` onward (its responses embed expiry epochs), so it is relevant to this milestone; it does not change the phased delivery structure.
+
+*Primarily exercises Requirements 1 (`domain_list` only), 7, 9, 10, 11, 12, 14, and 16 (embedded expiry-epoch enrichment on `domain_list`).*
 
 ### Milestone 2 — Read-only breadth
 
@@ -205,6 +207,7 @@ CloudFormation was chosen for the maturity of first-party AgentCore resource cov
 | Cost-Check/Confirmation Orchestrator | Detects Paid_Operations, surfaces Cost_Preview, enforces explicit confirmation before committing | 5, 6 |
 | Aftermarket API Client | Calls aftermarket functions with injected Basic auth against the base URL | 1, 2, 3, 4, 5, 10 |
 | Envelope + Error Mapper | Maps the uniform envelope to MCP results (success) and errors (failure), including specific errtype/status mapping | 1, 7, 8 |
+| Timestamp Enrichment | On successful results only, deterministically converts known Epoch_Timestamp fields to ISO-8601 UTC + human-readable Converted_Date fields alongside the raw value; leaves non-epoch/missing values untouched | 16 |
 | Secrets Manager Integration | Retrieves (via the AgentCore Runtime execution role), caches, and handles rotation of API_Credentials; never leaks values | 9 |
 | Observability / Logging | Structured logging with credential redaction | 9 |
 
@@ -216,6 +219,7 @@ CloudFormation was chosen for the maturity of first-party AgentCore resource cov
 4. Input Validator validates and coerces parameters. On failure, an MCP error result is returned; no outbound call is made.
 5. Aftermarket API Client fetches credentials (from Secrets cache), injects Basic auth, and calls the mapped function.
 6. Envelope + Error Mapper converts the envelope: `ok != 0` returns `data`; `ok == 0` returns a mapped MCP error.
+7. On success, the returned `data` passes through Timestamp Enrichment, which adds Converted_Date (`*_iso` / `*_formatted`) fields alongside any known Epoch_Timestamp values before the result is returned to Quick.
 
 ### Request Flow (Paid_Operation)
 
@@ -537,7 +541,98 @@ def map_result(env: Envelope):
 
 The mapper redacts credential values in all error text (relevant for `Error_API_Authorization`), consistent with Requirement 9.3. `Error_API_Authorization` additionally triggers a Secrets cache invalidation and a single retry (see Secrets section).
 
+On the **success path only** (`ok != 0`), the `data` returned by `map_result` is passed through the Timestamp Enrichment step (below) before it becomes the MCP tool result; error envelopes (`ok == 0`) are returned unchanged and never enriched.
+
 *Satisfies Requirements 1.4, 7, 8; supports 9.3.*
+
+### Timestamp Enrichment (deterministic epoch conversion)
+
+The Aftermarket_API returns time-valued fields as Unix epoch integers (Epoch_Timestamp) — for example the scalar epoch from `/domain/expires`, `/domain/created`, `/future/expires`, `/future/created`, and `/time/get`, plus epoch fields embedded inside `/domain/get` and `/domain/list` style responses. During live agent testing a smaller model hallucinated wrong human dates from raw epochs while a larger model was correct; to make date handling reliable for Quick automation the server converts epochs **deterministically server-side** rather than relying on the agent to compute them (Requirement 16).
+
+**What it does.** A deterministic enrichment step walks a successful result's `data` and, for each recognized epoch field, adds Converted_Date fields **alongside** the raw value — it never replaces the raw epoch. For a field named e.g. `expires` it adds:
+
+- `expires_iso` — an ISO-8601 UTC date-time ending in `Z` (Requirement 16.1), and
+- `expires_formatted` — a human-readable formatted date-time string (Requirement 16.2).
+
+The original `expires` epoch is preserved unchanged (Requirement 16.3).
+
+**Deterministic UTC conversion.** Conversion uses `datetime.datetime.fromtimestamp(value, tz=timezone.utc)`, so the output is locale- and timezone-independent and reproducible on any host (Requirement 16.7). The ISO value is emitted via `.isoformat()` normalized to end in `Z`; the formatted string is a fixed `strftime` pattern in UTC.
+
+**Known-field set (single source of truth).** The recognized epoch field names are held in one configurable, extensible set/list and matched **case-insensitively**. It includes at least the scalar epoch returned by `/domain/expires`, `/domain/created`, `/future/expires`, `/future/created`, and `/time/get`, plus embedded epoch fields in `/domain/get` and `/domain/list` style responses (field names such as `expires`, `created`, `expire`, `expiration`, and similar) (Requirement 16.4). This set is the single place to extend as more timestamp-returning tools are added; nothing else needs to change.
+
+**Robustness (no fabricated dates).** If a value is missing, `null`, or not integer-parseable as an epoch, the enrichment leaves the raw value unchanged and emits **no** converted field for it (Requirement 16.6). The walk handles both shapes the API returns:
+
+- **Top-level scalar** `data` — e.g. `/domain/expires` returns just the epoch. When `data` is a bare scalar the tool's mapped field name is used as the key so `<field>_iso` / `<field>_formatted` can be attached to the enclosing result object.
+- **Nested dict/list structures** — e.g. `/domain/list` returns arrays of dicts; the walk recurses into dict values and list elements, converting recognized keys wherever they appear.
+
+**Placement in the pipeline.** Enrichment sits between the AftermarketClient/Envelope and the value returned to Quick. `map_result` returns `data` on success; the enrichment then transforms that `data`. It applies **only** to successful (`ok != 0`) results — error envelopes are unaffected (consistent with the Envelope + Error Mapper note above).
+
+```python
+import datetime
+from datetime import timezone
+
+# Single source of truth: recognized epoch field names (case-insensitive), extensible.
+EPOCH_FIELDS = {"expires", "created", "expire", "expiration", "time", "date"}
+
+def _to_converted(value):
+    """Return (iso, formatted) for an integer-parseable epoch, or None otherwise."""
+    try:
+        epoch = int(value)          # rejects None, "", non-numeric, floats-as-text handled per policy
+    except (TypeError, ValueError):
+        return None
+    dt = datetime.datetime.fromtimestamp(epoch, tz=timezone.utc)   # deterministic UTC
+    iso = dt.isoformat().replace("+00:00", "Z")
+    formatted = dt.strftime("%Y-%m-%d %H:%M:%S UTC")
+    return iso, formatted
+
+def enrich_timestamps(data, fields=EPOCH_FIELDS):
+    """Add <field>_iso / <field>_formatted alongside known epoch fields, never replacing raw."""
+    lower = {f.lower() for f in fields}
+    if isinstance(data, dict):
+        out = dict(data)
+        for key, val in data.items():
+            if key.lower() in lower:
+                conv = _to_converted(val)
+                if conv is not None:                 # skip missing/null/non-epoch -> no fabricated date
+                    out[f"{key}_iso"], out[f"{key}_formatted"] = conv
+            else:
+                out[key] = enrich_timestamps(val, fields)   # recurse into nested structures
+        return out
+    if isinstance(data, list):
+        return [enrich_timestamps(item, fields) for item in data]
+    return data                                      # bare scalar / non-container: unchanged here
+
+def enrich_scalar_epoch(data, field_name, fields=EPOCH_FIELDS):
+    """For tools whose data is a bare epoch scalar (e.g. /domain/expires): wrap with converted fields."""
+    if field_name.lower() in {f.lower() for f in fields}:
+        conv = _to_converted(data)
+        if conv is not None:
+            iso, formatted = conv
+            return {field_name: data, f"{field_name}_iso": iso, f"{field_name}_formatted": formatted}
+    return data
+```
+
+The tool handler (in `server.py`) applies enrichment to the value `map_result` returns on success:
+
+```python
+def handle_tool(tool: ToolSpec, params: dict):
+    env = client.call(tool.api_function, params)
+    result = map_result(env)                 # data on success, mapped error on failure
+    if env.ok != 0:                          # enrich successful results only
+        # scalar-epoch tools (e.g. domain_expires) name their epoch field explicitly;
+        # structured tools (domain_get / domain_list) recurse over dict/list data.
+        if tool.epoch_scalar_field:
+            result = enrich_scalar_epoch(result, tool.epoch_scalar_field)
+        else:
+            result = enrich_timestamps(result)
+    return result
+```
+
+This keeps the enrichment consistent with the existing `envelope.py` (`Envelope`, `map_result`) and the `server.py` tool handler: `map_result` is unchanged, and enrichment is a thin, additive transform applied to its successful output.
+
+**Tool-description guidance.** MCP tool descriptions for timestamp-returning tools MUST instruct the agent to use the server-provided `*_iso` / `*_formatted` fields and to never compute dates from the raw epoch (Requirement 16.5). This guidance is carried in the registry `ToolSpec` descriptions for those tools (e.g. `domain_expires`, `domain_created`, `domain_get`, `domain_list`, and the `/future/*` and `/time/get` tools when added), so discovery (`listTools`) surfaces it to Quick.
+
+*Satisfies Requirement 16.*
 
 ### Observability / Logging with credential redaction
 
@@ -599,7 +694,7 @@ Static descriptors defining the curated tool catalog and driving JSON-schema gen
 
 **Dual approach:** property-based tests for universal logic (validation, array parsing, envelope mapping, token binding) and example/integration tests for specific behaviors and external wiring.
 
-- **Property tests** (≥100 iterations each): input type validation and coercion, array-of-strings separator handling, envelope→result/error mapping across all `ok`/`errtype` combinations, confirmation-token round-trip and parameter binding. Tagged `Feature: aftermarket-quick-mcp-server, Property {n}`.
+- **Property tests** (≥100 iterations each): input type validation and coercion, array-of-strings separator handling, envelope→result/error mapping across all `ok`/`errtype` combinations, confirmation-token round-trip and parameter binding, and timestamp-enrichment round-trip (known epoch fields, scalar and nested, plus non-epoch/missing values producing no converted field). Tagged `Feature: aftermarket-quick-mcp-server, Property {n}`.
 - **Example / unit tests:** each error-type row in the mapping table with a representative envelope; missing-required-parameter cases; credential-retrieval-failure path.
 - **Integration tests (1–3 examples, mocked aftermarket + Secrets):** rejection of unauthorized requests at the inbound-auth boundary (AgentCore Identity configuration; validated in a local harness by asserting no dispatch/outbound call occurs for a missing/invalid token); Basic-auth header injection; Paid_Operation two-step flow (preview then commit); `tools/list` returns the fixed catalog.
 - **Smoke tests:** container starts, listens on `0.0.0.0:8000`, and serves stateless streamable HTTP at `POST /mcp`; inbound-auth configuration (discovery URL, allowed audiences/clients) is present; secrets loadable at startup.
@@ -675,3 +770,11 @@ External services (aftermarket API, Secrets Manager, OAuth authorization server)
 *For any* tool in the fixed catalog, it appears in the `listTools` response and is invocable via `callTool`.
 
 **Validates: Requirements 14.3, 15.1**
+
+### Property 12: Timestamp enrichment round-trips known epochs and never fabricates dates
+
+*For any* successful result value and any known epoch field within it (whether a top-level scalar or embedded in nested dicts/lists): if the field's value is an integer-parseable Epoch_Timestamp, enrichment adds an ISO-8601 UTC string (ending in `Z`) and a human-readable formatted string alongside the field, the ISO string parses back to the exact same instant (round-trip), and the original raw epoch value is preserved unchanged; and if the value is missing, null, or not integer-parseable, enrichment adds no converted field for it and leaves the raw value unchanged.
+
+**Validates: Requirements 16.1, 16.2, 16.3, 16.6, 16.7**
+
+*Note: Requirements 16.4 (the known epoch field set) and 16.5 (tool-description guidance) are covered by the configurable field-set (single source of truth) and the timestamp-returning tools' `ToolSpec` descriptions in the design, rather than by a universal property.*

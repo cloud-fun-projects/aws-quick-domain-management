@@ -24,6 +24,8 @@ The server is implemented in Python (Python MCP SDK plus the official aftermarke
 - **User_Confirmation**: An explicit, affirmative approval provided by the requester through Quick to proceed with a Paid_Operation after a Cost_Preview has been surfaced.
 - **PKCE**: Proof Key for Code Exchange using the S256 code challenge method, per RFC 7636, used by Quick to authenticate to the MCP_Server.
 - **Streamable_HTTP_Transport**: The remote MCP streamable HTTP transport (not Server-Sent Events, not stdio) used between Quick and the MCP_Server.
+- **Epoch_Timestamp**: An integer-parseable Unix epoch value (seconds since 1970-01-01T00:00:00Z) returned by the Aftermarket_API in time-valued fields such as those from `/domain/expires`, `/domain/created`, `/future/expires`, `/future/created`, and `/time/get`.
+- **Converted_Date**: A server-computed representation of an Epoch_Timestamp, consisting of an ISO-8601 UTC date-time value (ending in `Z`) and a human-readable formatted date-time string, added alongside the original Epoch_Timestamp in the MCP_Tool result.
 
 ## Requirements
 
@@ -185,3 +187,17 @@ The server is implemented in Python (Python MCP SDK plus the official aftermarke
 
 1. THE MCP_Server SHALL expose a fixed set of MCP_Tools that remains constant for the duration of a Quick registration.
 2. WHERE the set of MCP_Tools is changed, THE MCP_Server SHALL require an administrator reconnect or MCP synchronization in Quick for the changed set to take effect.
+
+### Requirement 16: Deterministic timestamp conversion
+
+**User Story:** As a Quick user or automation, I want epoch timestamps converted to unambiguous dates by the server, so that agents and workflows never have to compute dates from epochs and cannot get them wrong.
+
+#### Acceptance Criteria
+
+1. WHERE an Aftermarket_API Response_Envelope or its `data` field contains a known Epoch_Timestamp field, THE MCP_Server SHALL enrich the MCP_Tool result with a corresponding ISO-8601 date-time value in UTC ending in `Z` (for example, a `<field>_iso` field), computed deterministically server-side.
+2. WHERE an Epoch_Timestamp is converted, THE MCP_Server SHALL provide a human-readable formatted date-time string for that Epoch_Timestamp alongside the ISO-8601 value.
+3. WHEN the MCP_Server converts an Epoch_Timestamp, THE MCP_Server SHALL preserve the original raw Epoch_Timestamp value in the MCP_Tool result and SHALL add the Converted_Date fields without replacing the raw value.
+4. THE MCP_Server SHALL treat the set of known Epoch_Timestamp fields as including at least the epoch values returned by `/domain/expires`, `/domain/created`, `/future/expires`, `/future/created`, and `/time/get`, and any Epoch_Timestamp fields embedded in `/domain/get` and `/domain/list` style responses.
+5. THE MCP_Server SHALL define the MCP_Tool description and metadata for each MCP_Tool that returns an Epoch_Timestamp to instruct the agent to use the server-provided Converted_Date fields and to refrain from computing dates from raw Epoch_Timestamp values.
+6. IF a value expected to be an Epoch_Timestamp is missing, null, or not integer-parseable as an Epoch_Timestamp, THEN THE MCP_Server SHALL leave the raw value unchanged and SHALL omit the Converted_Date fields for that value.
+7. THE MCP_Server SHALL perform each Epoch_Timestamp conversion using UTC as the reference timezone so that the Converted_Date is unambiguous and independent of host locale and timezone.

@@ -8,7 +8,7 @@ Implementation language: **Python 3.12** (chosen in the design; no language sele
 
 Tasks marked `[MANUAL]` require console/manual steps and may need the user (Quick connector registration, Cognito/OIDC setup, and chat/Automate verification). Coding agents should prepare all artifacts and instructions for these steps.
 
-Property-based tests reference the 11 Correctness Properties in the design and are tagged `Feature: aftermarket-quick-mcp-server, Property {n}`.
+Property-based tests reference the 12 Correctness Properties in the design and are tagged `Feature: aftermarket-quick-mcp-server, Property {n}`.
 
 ## Tasks
 
@@ -101,6 +101,26 @@ Single tool `domain_list` (`/domain/list`), deployed on AgentCore Runtime via Cl
   - [ ]* 6.4 Write integration test for Basic-auth injection (mocked aftermarket + Secrets)
     - Assert `domain_list` produces an outbound call with injected Basic auth and maps `data` back
     - _Requirements: 10.1, 1.2, 7.1_
+
+- [ ] 6A. Deterministic timestamp enrichment (Milestone 1) — applies to `domain_list` now
+  - [ ] 6A.1 Implement deterministic timestamp enrichment
+    - Create a module (e.g., `src/aftermarket_mcp/timestamps.py`) implementing `enrich_timestamps(data, fields)` and `enrich_scalar_epoch(data, field_name, fields)` per the design
+    - Convert known epoch fields to `<field>_iso` (ISO-8601 UTC ending in `Z`) and `<field>_formatted` (human-readable UTC string) **alongside** the raw value (never replacing it), using `datetime.fromtimestamp(v, tz=timezone.utc)`
+    - Use a single configurable, case-insensitive `EPOCH_FIELDS` set (`expires`, `created`, `expire`, `expiration`, and the `/time/get` and `/future/*` fields); recurse into nested dicts/lists
+    - Leave missing/null/non-integer-parseable values unchanged with NO fabricated field
+    - Wire enrichment into the server tool handler so SUCCESSFUL (`ok != 0`) results pass through enrichment before being returned; error envelopes (`ok == 0`) are unaffected
+    - Applies to `domain_list` (embedded expiry epochs) now, and to `domain_expires`/`domain_created`/`domain_get`/`future`/`time` tools when added (Tasks 16, and any future/time tools)
+    - _Requirements: 16.1, 16.2, 16.3, 16.4, 16.6, 16.7_
+
+  - [ ] 6A.2 Add timestamp guidance to timestamp-returning tool descriptions
+    - Update the registry `ToolSpec` descriptions for tools that return timestamps (currently `domain_list`; later `domain_expires`/`domain_created`/`domain_get`, `future/*`, `time/get`) to instruct the agent to use the `*_iso`/`*_formatted` fields and never compute dates from raw epochs
+    - _Requirements: 16.5_
+
+  - [ ]* 6A.3 Write property test for timestamp enrichment
+    - **Property 12: Timestamp enrichment round-trips known epochs and never fabricates dates**
+    - **Validates: Requirements 16.1, 16.2, 16.3, 16.6, 16.7**
+    - Assert: for any integer epoch in a known field (scalar or nested), an ISO-8601 UTC string is added that parses back to the same instant, the raw value is preserved, and non-epoch/missing values get no converted field
+    - Tag: `Feature: aftermarket-quick-mcp-server, Property 12`
 
 - [ ] 7. Checkpoint - Milestone 1 local verification
   - Ensure all tests pass, ask the user if questions arise.
@@ -207,7 +227,8 @@ Add remaining read tools + four `/check/*` cost-preview tools; complete full env
   - [ ] 16.1 Register remaining DM read ToolSpecs and wire callTool
     - Add `domain_list_count`, `domain_get`, `domain_check`, `domain_price_get`, `domain_pricelist`, `domain_ns_get`, `domain_dns_list`, `domain_expires`, `domain_created`, `domain_authinfo`, `domain_autorenew_get` with params and schemas
     - `domain_check` surfaces `Error_Check_Limit` as a check-limit error
-    - _Requirements: 1.1, 1.2, 1.3, 1.4_
+    - Timestamp-returning tools here (`domain_expires`, `domain_created`, `domain_get`) MUST be covered by the `EPOCH_FIELDS` set / enrichment (Task 6A) and carry the timestamp tool-description guidance (see Requirement 16); use `epoch_scalar_field` wiring for the bare-scalar tools (`domain_expires`, `domain_created`)
+    - _Requirements: 1.1, 1.2, 1.3, 1.4, 16_
 
   - [ ]* 16.2 Write unit tests for DM read tools including check-limit
     - Assert data passthrough and the `domain_check` check-limit error condition
@@ -303,11 +324,11 @@ Add write tools and the cost-check-before-commit + explicit-confirmation flow us
 
 ## Notes
 
-- Tasks marked with `*` are optional (tests) and can be skipped for a faster MVP, but they cover all 11 correctness properties and each error-type row.
+- Tasks marked with `*` are optional (tests) and can be skipped for a faster MVP, but they cover all 12 correctness properties and each error-type row.
 - Tasks marked `[MANUAL]` require console/manual steps (Cognito/OIDC setup, stack deploy, Quick connector registration, chat/Automate verification) and may need the user.
 - Milestone 1 is intentionally minimal: it proves transport, auth, credential, and Quick-integration plumbing end-to-end with a single tool before breadth is added.
 - Milestones 2–3 are largely additive (new ToolSpecs + the confirmation orchestrator); shared infrastructure from Milestone 1 is extended, not replaced.
-- Each task references specific requirements for traceability; every requirement (1–15) and every correctness property (1–11) is covered by at least one task.
+- Each task references specific requirements for traceability; every requirement (1–16) and every correctness property (1–12) is covered by at least one task.
 
 ## Task Dependency Graph
 
@@ -319,8 +340,8 @@ Add write tools and the cost-check-before-commit + explicit-confirmation flow us
     { "id": 2, "tasks": ["1.3", "2.2", "2.3", "3.2", "4.2", "5.1"] },
     { "id": 3, "tasks": ["5.2", "6.1"] },
     { "id": 4, "tasks": ["6.2"] },
-    { "id": 5, "tasks": ["6.3", "6.4", "7.1", "8.1"] },
-    { "id": 6, "tasks": ["8.2", "9.1"] },
+    { "id": 5, "tasks": ["6.3", "6.4", "6A.1", "6A.2", "7.1", "8.1"] },
+    { "id": 6, "tasks": ["6A.3", "8.2", "9.1"] },
     { "id": 7, "tasks": ["9.2"] },
     { "id": 8, "tasks": ["11.1", "14.1", "15.1"] },
     { "id": 9, "tasks": ["11.2", "14.2", "14.3", "14.4", "15.2", "15.3", "16.1", "17.1", "18.1"] },
