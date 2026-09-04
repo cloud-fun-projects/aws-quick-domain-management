@@ -122,9 +122,9 @@ Single tool `domain_list` (`/domain/list`), deployed on AgentCore Runtime via Cl
     - Assert: for any integer epoch in a known field (scalar or nested), an ISO-8601 UTC string is added that parses back to the same instant, the raw value is preserved, and non-epoch/missing values get no converted field
     - Tag: `Feature: aftermarket-quick-mcp-server, Property 12`
 
-- [ ] 7. Checkpoint - Milestone 1 local verification
+- [x] 7. Checkpoint - Milestone 1 local verification
   - Ensure all tests pass, ask the user if questions arise.
-  - [ ]* 7.1 Verify locally with the MCP Inspector
+  - [x]* 7.1 Verify locally with the MCP Inspector
     - Run the server locally; use the MCP Inspector to confirm `tools/list` shows `domain_list` and `tools/call` returns data
     - _Requirements: 12.1, 14.3_
 

@@ -180,6 +180,20 @@
         "chatSessionId": "sess_0a40ffc8-0569-4708-8c2d-280eab964bef",
         "timestamp": 1788553056065
       }
+    ],
+    "7.1 Verify locally with the MCP Inspector": [
+      {
+        "executionId": "452e60a7-7837-481f-be34-aba17e3bcbb7",
+        "chatSessionId": "sess_0a40ffc8-0569-4708-8c2d-280eab964bef",
+        "timestamp": 1788555114169
+      }
+    ],
+    "7. Checkpoint - Milestone 1 local verification": [
+      {
+        "executionId": "452e60a7-7837-481f-be34-aba17e3bcbb7",
+        "chatSessionId": "sess_0a40ffc8-0569-4708-8c2d-280eab964bef",
+        "timestamp": 1788555114193
+      }
     ]
   }
 }
