@@ -1,0 +1,271 @@
+AWSTemplateFormatVersion: "2010-09-09"
+
+# =====================================================================================
+# Template B — Runtime stack (deploy AFTER the image is pushed)
+# =====================================================================================
+# Provisions the IAM execution role, the AWS::BedrockAgentCore::Runtime (protocol MCP),
+# and the AWS::BedrockAgentCore::RuntimeEndpoint for the Aftermarket Quick MCP server.
+#
+# References the ECR repository from the ECR stack (ecr.yaml) BY PARAMETER — not via
+# Export/ImportValue — keeping the two stacks independent:
+#   * ImageUri            the pushed container image URI (from the ECR repo)
+#   * EcrRepositoryArn    the repo ARN, used to scope the execution role's ECR pull perms
+# Both values come from the ECR stack's outputs (RepositoryUri/RepositoryArn), passed in
+# by the deploy script (Task 11.1).
+#
+# The Secrets Manager secret holding the aftermarket.pl API key pair is NOT created here;
+# it is referenced by SecretArn (created manually per docs/aws-secret-setup.md). Only the
+# secret ARN pointer flows into the IAM policy and the AFTERMARKET_SECRET_ID env var — the
+# secret VALUE never appears in this template.
+#
+# Deploy sequence: ecr.yaml -> build & push image -> runtime.yaml.
+# Capabilities: creates a named IAM role -> deploy with --capabilities CAPABILITY_NAMED_IAM.
+#
+# Naming note: AgentRuntimeName and EndpointName must match ^[a-zA-Z][a-zA-Z0-9_]{0,47}$
+# (start with a letter; letters/digits/underscore only; no hyphens). They are separate
+# parameters (not derived from the hyphenated ProjectName).
+# =====================================================================================
+
+Description: >-
+  Aftermarket Quick MCP Server — AgentCore Runtime stack. Provisions a least-privilege
+  execution role, the AWS::BedrockAgentCore::Runtime (protocol MCP, inbound JWT/OAuth),
+  and an invocable RuntimeEndpoint for Amazon Quick. References the ECR repository and
+  the pre-existing Secrets Manager secret by parameter/ARN.
+
+Parameters:
+  Environment:
+    Type: String
+    Default: test
+    AllowedValues: [test, prod]
+    Description: Deployment environment (used in tags and the role name).
+
+  ProjectName:
+    Type: String
+    Default: aftermarket-mcp
+    AllowedPattern: "^[a-z0-9][a-z0-9-]{1,62}$"
+    Description: >-
+      Project slug used for the IAM role name and tags (hyphens allowed). NOT used for
+      the AgentCore runtime name (whose pattern forbids hyphens) — see AgentRuntimeName.
+
+  AgentRuntimeName:
+    Type: String
+    Default: aftermarket_mcp
+    AllowedPattern: "^[a-zA-Z][a-zA-Z0-9_]{0,47}$"
+    Description: >-
+      AgentCore Runtime name. Starts with a letter; letters/digits/underscore only
+      (no hyphens); max 48 chars.
+
+  EndpointName:
+    Type: String
+    Default: defaultEndpoint
+    AllowedPattern: "^[a-zA-Z][a-zA-Z0-9_]{0,47}$"
+    Description: >-
+      AgentCore RuntimeEndpoint name (the invocable qualifier). Same pattern as
+      AgentRuntimeName.
+
+  ImageUri:
+    Type: String
+    MinLength: 1
+    Description: >-
+      Full ECR image URI (incl. tag or digest) of the pushed MCP server container, e.g.
+      123456789012.dkr.ecr.eu-central-1.amazonaws.com/aftermarket-mcp-test:latest.
+      Supplied by the deploy script after the image is pushed to the ECR stack's repo.
+
+  EcrRepositoryArn:
+    Type: String
+    AllowedPattern: "^arn:aws(-[a-z0-9-]+)?:ecr:[a-z0-9-]+:[0-9]{12}:repository/.+$"
+    Description: >-
+      ARN of the ECR repository from the ECR stack (its RepositoryArn output). Used to
+      scope the execution role's ecr:BatchGetImage / ecr:GetDownloadUrlForLayer to that
+      one repository (least privilege).
+
+  SecretArn:
+    Type: String
+    AllowedPattern: "^arn:aws(-[a-z0-9-]+)?:secretsmanager:[a-z0-9-]+:[0-9]{12}:secret:.+$"
+    Description: >-
+      ARN of the pre-existing Secrets Manager secret holding the aftermarket.pl API key
+      pair (public/secret). Referenced for the execution-role GetSecretValue policy and
+      passed to the runtime as the AFTERMARKET_SECRET_ID env var. The secret VALUE is
+      never read or placed in this template.
+
+  IdpDiscoveryUrl:
+    Type: String
+    AllowedPattern: "^.+/\\.well-known/openid-configuration$"
+    Description: >-
+      OIDC IdP discovery URL used by AgentCore Identity to validate inbound JWT/OAuth
+      bearer tokens (e.g. a Cognito user pool). Must end in
+      /.well-known/openid-configuration.
+
+  AllowedClientIds:
+    Type: CommaDelimitedList
+    Description: >-
+      Comma-delimited allowed OAuth client IDs (e.g. the Amazon Quick app client)
+      validated on inbound tokens. At least one value is required.
+
+  AllowedAudiences:
+    Type: CommaDelimitedList
+    Default: ""
+    Description: >-
+      Optional comma-delimited allowed token audiences (RFC 8707). Leave empty for IdPs
+      that authorize by client ID; when empty, AllowedAudience is omitted.
+
+  LogLevel:
+    Type: String
+    Default: INFO
+    AllowedValues: [DEBUG, INFO, WARNING, ERROR]
+    Description: Non-secret log level passed to the runtime as the LOG_LEVEL env var.
+
+  NetworkMode:
+    Type: String
+    Default: PUBLIC
+    AllowedValues: [PUBLIC, VPC]
+    Description: >-
+      AgentCore Runtime network mode. PUBLIC for testing. VPC requires additional
+      VpcConfig (subnets/security groups) not yet parameterized here — future extension.
+
+Metadata:
+  AWS::CloudFormation::Interface:
+    ParameterGroups:
+      - Label: { default: "General" }
+        Parameters: [Environment, ProjectName]
+      - Label: { default: "AgentCore Runtime" }
+        Parameters: [AgentRuntimeName, EndpointName, ImageUri, EcrRepositoryArn, NetworkMode, LogLevel]
+      - Label: { default: "Secrets (referenced, not created)" }
+        Parameters: [SecretArn]
+      - Label: { default: "Inbound authorization (JWT/OAuth)" }
+        Parameters: [IdpDiscoveryUrl, AllowedClientIds, AllowedAudiences]
+    ParameterLabels:
+      SecretArn:
+        default: aftermarket.pl API-credentials secret ARN (pre-existing)
+      EcrRepositoryArn:
+        default: ECR repository ARN (from the ECR stack)
+
+Conditions:
+  # Include AllowedAudience only when at least one audience is supplied
+  # (CustomJWTAuthorizerConfiguration.AllowedAudience requires a minimum of 1 item).
+  HasAudiences: !Not
+    - !Equals
+      - !Join ["", !Ref AllowedAudiences]
+      - ""
+
+Resources:
+  # ---- IAM execution role for the AgentCore Runtime --------------------------------
+  ExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "${ProjectName}-${Environment}-exec"
+      Description: !Sub "Execution role for the ${ProjectName} AgentCore Runtime (${Environment})."
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: bedrock-agentcore.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: aftermarket-mcp-runtime-permissions
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              # Least-privilege secret read: exactly the one aftermarket.pl secret ARN.
+              - Sid: ReadAftermarketSecret
+                Effect: Allow
+                Action: secretsmanager:GetSecretValue
+                Resource: !Ref SecretArn
+              # Pull the image from the ECR repo (from the ECR stack), scoped by ARN param.
+              - Sid: PullImageLayers
+                Effect: Allow
+                Action:
+                  - ecr:BatchGetImage
+                  - ecr:GetDownloadUrlForLayer
+                Resource: !Ref EcrRepositoryArn
+              # ecr:GetAuthorizationToken is an account-level action and requires "*".
+              - Sid: EcrAuthToken
+                Effect: Allow
+                Action: ecr:GetAuthorizationToken
+                Resource: "*"
+              # Write runtime logs to a scoped CloudWatch Logs group.
+              - Sid: WriteLogs
+                Effect: Allow
+                Action:
+                  - logs:CreateLogGroup
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/bedrock-agentcore/*"
+                  - !Sub "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/bedrock-agentcore/*:*"
+      Tags:
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: Project
+          Value: !Ref ProjectName
+
+  # ---- AgentCore Runtime: hosts the MCP streamable-HTTP server ---------------------
+  Runtime:
+    Type: AWS::BedrockAgentCore::Runtime
+    Properties:
+      AgentRuntimeName: !Ref AgentRuntimeName
+      Description: !Sub "Aftermarket Quick MCP server (${Environment})."
+      # ContainerUri is the verified image sub-property under
+      # AgentRuntimeArtifact.ContainerConfiguration (AWS CFN Template Reference).
+      AgentRuntimeArtifact:
+        ContainerConfiguration:
+          ContainerUri: !Ref ImageUri
+      ProtocolConfiguration: MCP
+      NetworkConfiguration:
+        NetworkMode: !Ref NetworkMode
+      # Inbound JWT/OAuth authorization handled by AgentCore Identity (Req 11).
+      AuthorizerConfiguration:
+        CustomJWTAuthorizer:
+          DiscoveryUrl: !Ref IdpDiscoveryUrl
+          AllowedClients: !Ref AllowedClientIds
+          AllowedAudience: !If
+            - HasAudiences
+            - !Ref AllowedAudiences
+            - !Ref AWS::NoValue
+      # Non-secret config only. AFTERMARKET_SECRET_ID is the secret POINTER (ARN).
+      EnvironmentVariables:
+        AFTERMARKET_SECRET_ID: !Ref SecretArn
+        AWS_REGION: !Ref AWS::Region
+        LOG_LEVEL: !Ref LogLevel
+      RoleArn: !GetAtt ExecutionRole.Arn
+      Tags:
+        Environment: !Ref Environment
+        Project: !Ref ProjectName
+
+  # ---- AgentCore Runtime Endpoint: the invocable qualifier for Amazon Quick --------
+  RuntimeEndpoint:
+    Type: AWS::BedrockAgentCore::RuntimeEndpoint
+    Properties:
+      AgentRuntimeId: !GetAtt Runtime.AgentRuntimeId
+      Name: !Ref EndpointName
+      Description: !Sub "Invocable endpoint for the ${ProjectName} MCP runtime (${Environment})."
+      Tags:
+        Environment: !Ref Environment
+        Project: !Ref ProjectName
+
+Outputs:
+  ExecutionRoleArn:
+    Description: ARN of the AgentCore Runtime execution role.
+    Value: !GetAtt ExecutionRole.Arn
+
+  AgentRuntimeArn:
+    Description: ARN of the AgentCore Runtime.
+    Value: !GetAtt Runtime.AgentRuntimeArn
+
+  AgentRuntimeId:
+    Description: Unique identifier of the AgentCore Runtime.
+    Value: !GetAtt Runtime.AgentRuntimeId
+
+  AgentRuntimeEndpointArn:
+    Description: ARN of the AgentCore Runtime endpoint (used to register the connector in Quick).
+    Value: !GetAtt RuntimeEndpoint.AgentRuntimeEndpointArn
+
+  InvocationUrlNote:
+    Description: >-
+      Canonical invocation URL pattern. The deploy script URL-encodes the runtime ARN
+      and substitutes the region:
+      https://bedrock-agentcore.<region>.amazonaws.com/runtimes/<URL-encoded-ARN>/invocations?qualifier=DEFAULT
+    Value: !Sub
+      - "https://bedrock-agentcore.${AWS::Region}.amazonaws.com/runtimes/<url-encode:${Arn}>/invocations?qualifier=DEFAULT"
+      - Arn: !GetAtt Runtime.AgentRuntimeArn

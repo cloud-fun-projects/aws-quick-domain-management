@@ -1,0 +1,70 @@
+AWSTemplateFormatVersion: "2010-09-09"
+
+# =============================================================================
+# Template A — ECR stack (deploy FIRST, rarely changes, long-lived)
+# =============================================================================
+# Provisions only the AWS::ECR::Repository for the Aftermarket Quick MCP server
+# container image. Deploy this stack first, then build + push the image to its
+# RepositoryUri (Task 9.2), and finally deploy the runtime stack (runtime.yaml)
+# with the pushed ImageUri.
+#
+# Outputs RepositoryUri and RepositoryArn so the deploy script can pass them
+# into the runtime stack as parameters (loose coupling, no Export/ImportValue).
+# =============================================================================
+
+Description: >-
+  Aftermarket Quick MCP Server — ECR repository for the MCP server container image.
+  Deploy this stack first; its RepositoryUri output is the push target for the image,
+  and RepositoryArn is passed to the runtime stack for IAM scoping.
+
+Parameters:
+  Environment:
+    Type: String
+    Default: test
+    AllowedValues: [test, prod]
+    Description: Deployment environment (used in the repo name and tags).
+
+  ProjectName:
+    Type: String
+    Default: aftermarket-mcp
+    AllowedPattern: "^[a-z0-9][a-z0-9-]{1,62}$"
+    Description: Project slug used for the repository name and tags.
+
+Resources:
+  EcrRepository:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: !Sub "${ProjectName}-${Environment}"
+      ImageScanningConfiguration:
+        ScanOnPush: true
+      ImageTagMutability: MUTABLE
+      LifecyclePolicy:
+        LifecyclePolicyText: |
+          {
+            "rules": [
+              {
+                "rulePriority": 1,
+                "description": "Keep only the 10 most recent images",
+                "selection": {
+                  "tagStatus": "any",
+                  "countType": "imageCountMoreThan",
+                  "countNumber": 10
+                },
+                "action": { "type": "expire" }
+              }
+            ]
+          }
+      Tags:
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: Project
+          Value: !Ref ProjectName
+
+Outputs:
+  RepositoryUri:
+    Description: ECR repository URI (append :tag after pushing the image).
+    Value: !GetAtt EcrRepository.RepositoryUri
+
+  RepositoryArn:
+    Description: ECR repository ARN (pass to the runtime stack for IAM scoping).
+    Value: !GetAtt EcrRepository.Arn
