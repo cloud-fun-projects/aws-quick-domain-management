@@ -38,6 +38,58 @@
         "chatSessionId": "sess_0a40ffc8-0569-4708-8c2d-280eab964bef",
         "timestamp": 1788539689218
       }
+    ],
+    "2.1 Implement ToolSpec/ParamSpec descriptors and JSON-schema generation": [
+      {
+        "executionId": "e336961a-a208-4207-8657-219c09c20637",
+        "chatSessionId": "sess_0a40ffc8-0569-4708-8c2d-280eab964bef",
+        "timestamp": 1788542131010
+      }
+    ],
+    "2. Minimal Tool Registry with `domain_list` and schema generation": [
+      {
+        "executionId": "e336961a-a208-4207-8657-219c09c20637",
+        "chatSessionId": "sess_0a40ffc8-0569-4708-8c2d-280eab964bef",
+        "timestamp": 1788542131038
+      }
+    ],
+    "3.1 Implement SecretsProvider with caching and invalidate()": [
+      {
+        "executionId": "e336961a-a208-4207-8657-219c09c20637",
+        "chatSessionId": "sess_0a40ffc8-0569-4708-8c2d-280eab964bef",
+        "timestamp": 1788542135642
+      },
+      {
+        "executionId": "e336961a-a208-4207-8657-219c09c20637",
+        "chatSessionId": "sess_0a40ffc8-0569-4708-8c2d-280eab964bef",
+        "timestamp": 1788542661977
+      }
+    ],
+    "4.1 Implement AftermarketClient wrapping the official library": [
+      {
+        "executionId": "e336961a-a208-4207-8657-219c09c20637",
+        "chatSessionId": "sess_0a40ffc8-0569-4708-8c2d-280eab964bef",
+        "timestamp": 1788542136676
+      },
+      {
+        "executionId": "e336961a-a208-4207-8657-219c09c20637",
+        "chatSessionId": "sess_0a40ffc8-0569-4708-8c2d-280eab964bef",
+        "timestamp": 1788542662898
+      }
+    ],
+    "3. Secrets Manager integration (fetch + in-process cache)": [
+      {
+        "executionId": "e336961a-a208-4207-8657-219c09c20637",
+        "chatSessionId": "sess_0a40ffc8-0569-4708-8c2d-280eab964bef",
+        "timestamp": 1788542662009
+      }
+    ],
+    "4. Aftermarket API client with Basic-auth injection": [
+      {
+        "executionId": "e336961a-a208-4207-8657-219c09c20637",
+        "chatSessionId": "sess_0a40ffc8-0569-4708-8c2d-280eab964bef",
+        "timestamp": 1788542662918
+      }
     ]
   }
 }

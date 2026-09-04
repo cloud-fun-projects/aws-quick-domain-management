@@ -34,8 +34,8 @@ Single tool `domain_list` (`/domain/list`), deployed on AgentCore Runtime via Cl
     - Assert the container/app listens on `0.0.0.0:8000` and responds to `POST /mcp` for `tools/list`
     - _Requirements: 12.1, 12.2_
 
-- [ ] 2. Minimal Tool Registry with `domain_list` and schema generation
-  - [ ] 2.1 Implement ToolSpec/ParamSpec descriptors and JSON-schema generation
+- [x] 2. Minimal Tool Registry with `domain_list` and schema generation
+  - [x] 2.1 Implement ToolSpec/ParamSpec descriptors and JSON-schema generation
     - Implement `ParamType`, `ParamSpec`, `ToolSpec` dataclasses and `json_schema_for(tool)`
     - Register the single `domain_list` ToolSpec mapped to `/domain/list` with its params
     - Return name, description, and generated input schema from `listTools`
@@ -51,8 +51,8 @@ Single tool `domain_list` (`/domain/list`), deployed on AgentCore Runtime via Cl
     - **Validates: Requirements 14.3, 15.1**
     - Tag: `Feature: aftermarket-quick-mcp-server, Property 11`
 
-- [ ] 3. Secrets Manager integration (fetch + in-process cache)
-  - [ ] 3.1 Implement SecretsProvider with caching and invalidate()
+- [x] 3. Secrets Manager integration (fetch + in-process cache)
+  - [x] 3.1 Implement SecretsProvider with caching and invalidate()
     - Implement `get()` with TTL cache reading `AWSCURRENT` via `boto3` `get_secret_value`
     - Implement `invalidate()` for auth-failure refetch; expose `Credentials {public, secret}`
     - On retrieval failure, raise a typed error mapped to a credential-retrieval MCP error that discloses no values
@@ -62,8 +62,8 @@ Single tool `domain_list` (`/domain/list`), deployed on AgentCore Runtime via Cl
     - Assert a Secrets fetch failure yields a credential-retrieval error with no secret values in the message
     - _Requirements: 9.4_
 
-- [ ] 4. Aftermarket API client with Basic-auth injection
-  - [ ] 4.1 Implement AftermarketClient wrapping the official library
+- [x] 4. Aftermarket API client with Basic-auth injection
+  - [x] 4.1 Implement AftermarketClient wrapping the official library
     - Wrap `aftermarketpl-api-python`; on each call fetch credentials, inject HTTP Basic (public=login, secret=password)
     - Target base URL `https://json.aftermarket.pl/` with the mapped function name appended
     - _Requirements: 10.1, 10.2, 1.2_
