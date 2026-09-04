@@ -16,7 +16,7 @@ The server is implemented in Python using the Python MCP SDK (FastMCP) and the o
 - **MCP framework:** Python MCP SDK (FastMCP), configured for **stateless streamable HTTP** (`stateless_http=True`) and using its tool registration/discovery for `tools/list` and `tools/call`
 - **Hosting target:** AWS Bedrock AgentCore Runtime (managed container host for MCP servers). The container exposes the MCP streamable-HTTP endpoint at `0.0.0.0:8000/mcp` (the default path for official MCP SDKs like FastMCP), listens on `0.0.0.0`, exposes port `8000`, and exposes `/mcp` as a `POST` endpoint supporting `tools/list` and `tools/call`
 - **Transport mode:** stateless streamable HTTP. AgentCore Runtime requires stateless servers; the platform provides session isolation and automatically adds the `Mcp-Session-Id` header for connection continuity (stateful mode exists only for elicitation/sampling/progress notifications, which this server does not need)
-- **Aftermarket client:** official `aftermarketpl-api-python` library (wraps Basic-auth HTTP calls to `https://json.aftermarket.pl/`)
+- **Aftermarket client:** official `aftermarketpl` library (import/usage: `aftermarketpl.Client(...).send(...)`; wraps Basic-auth HTTP calls to `https://json.aftermarket.pl/`)
 - **Secrets:** AWS Secrets Manager via `boto3`
 - **Validation:** `pydantic` / `jsonschema` for input validation and JSON-schema generation
 - **Inbound auth:** JWT/OAuth 2.0 bearer validation performed by the managed **AgentCore Identity** layer ahead of the MCP server (IdP discovery URL + allowed audiences/clients). Quick-side flows remain OAuth 2.0 Authorization Code + PKCE (S256), RFC 8707 Resource Indicators, and RFC 9728 Protected Resource Metadata
@@ -343,9 +343,13 @@ Optionally, an **AgentCore Gateway** can front the runtime (JWT inbound, OAuth c
 
 ### Aftermarket API Client with Basic-Auth Injection
 
-The client wraps the official aftermarket.pl Python library. On each call it obtains the current `API_Credentials` (public, secret) from the Secrets integration and injects them as HTTP Basic login/password, sending the request to `https://json.aftermarket.pl/` with the mapped function name appended.
+The client wraps the official aftermarket.pl Python library, distributed on PyPI as `aftermarketpl` (`pip install aftermarketpl`; source fork: https://github.com/cloud-fun-projects/aftermarketpl-api-python). On each call it obtains the current `API_Credentials` (public, secret) from the Secrets integration and passes them to the library as `aftermarketpl.Client(api_key, api_secret)`, then dispatches the mapped function via `client.send(api_function, params)`. The library's `api_key`/`api_secret` pair maps directly onto the HTTP Basic credentials (public = username/login, secret = password) used against `https://json.aftermarket.pl/`; credentials remain sourced from the Secrets provider and are never hard-coded.
+
+Because the library is ~7 years old and may not cover every function, the wrapper MUST also provide a **raw-HTTP fallback**: for any function the library cannot handle, it issues a direct HTTPS call to `https://json.aftermarket.pl/<function>` using HTTP Basic auth (public value as username, secret value as password), sending `params` as form or JSON and parsing the same uniform JSON envelope. The wrapper exposes a single internal interface — `call(api_function, params) -> Envelope` — regardless of whether the call is dispatched through the `aftermarketpl` library or the raw-HTTP fallback, so the rest of the server is unaffected; both paths return a normalized `Envelope`.
 
 ```python
+import aftermarketpl
+
 class AftermarketClient:
     BASE_URL = "https://json.aftermarket.pl/"
 
@@ -354,10 +358,16 @@ class AftermarketClient:
 
     def call(self, api_function: str, params: dict) -> "Envelope":
         creds = self._secrets.get()             # {public, secret}, cached
-        # official library configured with Basic auth (public:secret)
-        client = AftermarketApi(login=creds.public, password=creds.secret)
-        raw = client.call(api_function, params)  # POST base_url + api_function
-        return Envelope.from_raw(raw)
+        try:
+            # official library: api_key/api_secret map to Basic public/secret
+            client = aftermarketpl.Client(creds.public, creds.secret)
+            raw = client.send(api_function, params)   # POST base_url + api_function
+        except Exception:
+            # raw-HTTP fallback for functions the library cannot handle:
+            # direct HTTPS POST to BASE_URL + api_function with HTTP Basic auth
+            # (public = username, secret = password); params as form/JSON.
+            raw = self._raw_send(creds, api_function, params)
+        return Envelope.from_raw(raw)             # normalized envelope from either path
 ```
 
 *Satisfies Requirements 10.1, 10.2; supports 1.2, 2.2, 3.2, 4.2, 5.2.*

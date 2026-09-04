@@ -18,14 +18,14 @@ Property-based tests reference the 11 Correctness Properties in the design and a
 
 Single tool `domain_list` (`/domain/list`), deployed on AgentCore Runtime via CloudFormation, verified in Quick chat AND Quick Automate. Excludes: cost-check/confirmation, write/paid ops, full validation breadth, rest of catalog.
 
-- [ ] 1. Scaffold Python 3.12 project and FastMCP stateless server
+- [x] 1. Scaffold Python 3.12 project and FastMCP stateless server
   - [x] 1.1 Create project structure and dependencies
     - Create Python 3.12 project layout (`src/aftermarket_mcp/`, `tests/`, `pyproject.toml`)
     - Add dependencies: MCP Python SDK (FastMCP), `aftermarketpl-api-python`, `boto3`, `pydantic`/`jsonschema`
     - Configure test tooling (pytest + a property-based testing library such as Hypothesis)
     - _Requirements: 12.1_
 
-  - [-] 1.2 Implement FastMCP stateless streamable-HTTP server entrypoint
+  - [x] 1.2 Implement FastMCP stateless streamable-HTTP server entrypoint
     - Configure FastMCP with `stateless_http=True`, listen on `0.0.0.0:8000`, serve `POST /mcp`
     - Wire `tools/list` and `tools/call` dispatch
     - _Requirements: 12.1, 12.2, 14.3, 15.1_

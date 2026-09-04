@@ -12,13 +12,13 @@ license = { text = "Proprietary" }
 
 dependencies = [
     # MCP Python SDK — provides FastMCP (server framework + streamable HTTP transport).
-    "mcp>=1.2.0",
-    # Official aftermarket.pl Python client (wraps Basic-auth HTTP calls to https://json.aftermarket.pl/).
-    # TODO: verify the exact PyPI distribution name for the official aftermarket.pl client.
-    #       The design references the import/package "aftermarketpl-api-python"; the published
-    #       distribution name on PyPI may differ (e.g. "aftermarketpl-api" or an org-scoped name).
-    #       Confirm before running an install and adjust this line accordingly.
-    "aftermarketpl-api-python",
+    "mcp>=1.2.0,<2",
+    # aftermarket.pl Python client (Basic-auth HTTP calls to https://json.aftermarket.pl/).
+    # Distribution name is "aftermarketpl"; API is Client(api_key, api_secret).send("/domain/list").
+    # Source fork: https://github.com/cloud-fun-projects/aftermarketpl-api-python
+    # NOTE: library is ~7 years old; the AftermarketClient wrapper (Task 4) must allow a
+    #       raw-HTTP fallback for any function the library cannot handle.
+    "aftermarketpl",
     # AWS SDK for Secrets Manager access.
     "boto3>=1.34.0",
     # Input validation + JSON-schema generation.
