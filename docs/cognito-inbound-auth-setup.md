@@ -285,6 +285,92 @@ enabled for defense in depth.
   move the runtime to `NetworkMode: VPC` behind a Quick VPC connection (the runtime template's
   documented future extension). Heavier; typically not needed for MVP.
 
+## Service authentication (M2M) for Quick Automate
+
+The steps above set up **User authentication** (a human signs in via OAuth Authorization Code + PKCE)
+— used by Quick **chat**. Quick **Automate** (unattended workflows and Dashboard alerts) instead uses
+**Service-to-service OAuth** — the OAuth 2.0 **client credentials** grant, which has different
+requirements:
+
+- It needs a **confidential app client** (WITH a client secret) — a public/PKCE client cannot use it.
+- It needs a **resource server with at least one custom scope**; the client-credentials grant can
+  ONLY request custom scopes (not `openid`/`email`/`profile`).
+- The token has a `scope` claim but typically **no `aud`** and no ID/refresh token.
+
+You can keep the existing public client for chat and add a SECOND, confidential client for Automate —
+both live in the same user pool and both client IDs go into the runtime's `AllowedClientIds`.
+
+### 1. Create a resource server + custom scope
+
+```bash
+export AWS_REGION=eu-central-1
+POOL_ID=<your pool id>   # from list-user-pools
+
+aws cognito-idp create-resource-server \
+  --user-pool-id "$POOL_ID" \
+  --identifier "aftermarket-mcp" \
+  --name "Aftermarket MCP" \
+  --scopes ScopeName=invoke,ScopeDescription="Invoke the MCP tools" \
+  --region "$AWS_REGION"
+```
+
+This defines the full scope string **`aftermarket-mcp/invoke`** (identifier + `/` + scope name).
+
+### 2. Create the confidential (service) app client
+
+```bash
+export SERVICE_CLIENT_ID=$(aws cognito-idp create-user-pool-client \
+  --user-pool-id "$POOL_ID" \
+  --client-name quick-mcp-service-client \
+  --generate-secret \
+  --allowed-o-auth-flows client_credentials \
+  --allowed-o-auth-scopes "aftermarket-mcp/invoke" \
+  --allowed-o-auth-flows-user-pool-client \
+  --region "$AWS_REGION" \
+  --query 'UserPoolClient.ClientId' --output text)
+echo "SERVICE_CLIENT_ID=$SERVICE_CLIENT_ID"
+```
+
+Differences from the chat (public) client: `--generate-secret` (confidential),
+`--allowed-o-auth-flows client_credentials` (not `code`), and a custom scope (no `openid`/`email`).
+
+### 3. Retrieve the client ID + secret
+
+```bash
+aws cognito-idp describe-user-pool-client \
+  --user-pool-id "$POOL_ID" \
+  --client-id "$SERVICE_CLIENT_ID" \
+  --region "$AWS_REGION" \
+  --query 'UserPoolClient.{ClientId:ClientId,ClientSecret:ClientSecret}'
+```
+
+### 4. Fill Quick's Service authentication panel
+
+| Quick field | Value |
+|---|---|
+| **Auth configuration** | Service-to-service OAuth |
+| **Client ID** | the `SERVICE_CLIENT_ID` from step 2/3 |
+| **Client secret** | the `ClientSecret` from step 3 (keep it secret) |
+| **Token URL** | `https://<your-domain>.auth.<region>.amazoncognito.com/oauth2/token` |
+
+(Get the domain prefix with `describe-user-pool --query UserPool.Domain` if needed.)
+
+### 5. Add the service client to the runtime's AllowedClients (required)
+
+AgentCore Identity validates the token's `client_id` against `AllowedClients` regardless of grant
+type. A service token comes from the NEW confidential client, so its ID must be in the runtime
+stack's allowed list — pass BOTH client IDs (comma-separated, no spaces) on deploy:
+
+```bash
+./scripts/deploy-runtime.sh ... --allowed-client-ids "<chat-public-client-id>,<service-client-id>"
+```
+
+If only the chat client is listed, the Automate/service token is rejected with `401`.
+
+> **Do NOT set `AllowedAudiences` for the service path.** Client-credentials tokens generally carry
+> no `aud` claim; AgentCore authorizes them by `client_id` via `AllowedClients`. Setting an audience
+> could cause the service token to be rejected. Leave `AllowedAudiences` empty (the default).
+
 ## Security notes
 
 - Public client → **no client secret** (PKCE only). A secret on a public client breaks the flow.
