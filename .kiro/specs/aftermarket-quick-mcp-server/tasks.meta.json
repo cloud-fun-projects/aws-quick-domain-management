@@ -214,6 +214,53 @@
         "executionId": "1675e0fe-9d56-4e0d-91c5-ea8592c3c67b",
         "chatSessionId": "sess_0a40ffc8-0569-4708-8c2d-280eab964bef",
         "timestamp": 1788559402364
+      },
+      {
+        "executionId": "1675e0fe-9d56-4e0d-91c5-ea8592c3c67b",
+        "chatSessionId": "sess_0a40ffc8-0569-4708-8c2d-280eab964bef",
+        "timestamp": 1788559683109
+      }
+    ],
+    "9.2 Build and push the container image to ECR": [
+      {
+        "executionId": "4a627193-006c-4015-a4a4-d51d25e69803",
+        "chatSessionId": "sess_0a40ffc8-0569-4708-8c2d-280eab964bef",
+        "timestamp": 1788775434351
+      }
+    ],
+    "9. CloudFormation stacks for AgentCore Runtime deployment (YAML, split into two templates)": [
+      {
+        "executionId": "4a627193-006c-4015-a4a4-d51d25e69803",
+        "chatSessionId": "sess_0a40ffc8-0569-4708-8c2d-280eab964bef",
+        "timestamp": 1788775434397
+      }
+    ],
+    "11.2 [MANUAL] Run the deploy script and capture the Runtime endpoint": [
+      {
+        "executionId": "4a627193-006c-4015-a4a4-d51d25e69803",
+        "chatSessionId": "sess_0a40ffc8-0569-4708-8c2d-280eab964bef",
+        "timestamp": 1788775435730
+      }
+    ],
+    "11. Deploy the stack and obtain the Runtime endpoint": [
+      {
+        "executionId": "4a627193-006c-4015-a4a4-d51d25e69803",
+        "chatSessionId": "sess_0a40ffc8-0569-4708-8c2d-280eab964bef",
+        "timestamp": 1788775435753
+      }
+    ],
+    "12. [MANUAL] Register in Amazon Quick and verify `domain_list` (Milestone 1 definition of done)": [
+      {
+        "executionId": "4a627193-006c-4015-a4a4-d51d25e69803",
+        "chatSessionId": "sess_0a40ffc8-0569-4708-8c2d-280eab964bef",
+        "timestamp": 1788775437225
+      }
+    ],
+    "13. Checkpoint - Milestone 1 complete (walking skeleton proven end-to-end)": [
+      {
+        "executionId": "4a627193-006c-4015-a4a4-d51d25e69803",
+        "chatSessionId": "sess_0a40ffc8-0569-4708-8c2d-280eab964bef",
+        "timestamp": 1788775442734
       }
     ]
   }

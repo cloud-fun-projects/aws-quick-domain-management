@@ -137,7 +137,7 @@ Single tool `domain_list` (`/domain/list`), deployed on AgentCore Runtime via Cl
     - Build the image; assert the container starts, listens on `0.0.0.0:8000`, and serves `POST /mcp`
     - _Requirements: 12.1, 12.2_
 
-- [ ] 9. CloudFormation stacks for AgentCore Runtime deployment (YAML, split into two templates)
+- [x] 9. CloudFormation stacks for AgentCore Runtime deployment (YAML, split into two templates)
   - [x] 9.1 Author the two parameterized CloudFormation templates
     - **Template A — ECR stack (`infra/cloudformation/ecr.yaml`), deployed first:** contains only `AWS::ECR::Repository` (scan-on-push enabled, lifecycle policy); outputs `RepositoryUri` and `RepositoryArn`
     - **Template B — Runtime stack (`infra/cloudformation/runtime.yaml`), deployed after the image is pushed:** contains `AWS::IAM::Role` (execution role scoped to `secretsmanager:GetSecretValue` on the single secret ARN **and** ECR pull permissions scoped to the `EcrRepositoryArn` parameter); `AWS::BedrockAgentCore::Runtime` (`ContainerConfiguration.ContainerUri` from the `ImageUri` parameter, `ProtocolConfiguration`=MCP, `CustomJWTAuthorizer` inbound auth via IdP discovery URL + allowed client IDs/audiences, `AFTERMARKET_SECRET_ID` env pointer, `NetworkMode`); `AWS::BedrockAgentCore::RuntimeEndpoint`
@@ -145,7 +145,7 @@ Single tool `domain_list` (`/domain/list`), deployed on AgentCore Runtime via Cl
     - Parameterize Template B: environment (`test`/`prod`), `ImageUri` (pushed image), `EcrRepositoryArn` (from Template A), `SecretArn`, IdP discovery URL, allowed client IDs, network mode (`Public`/`VPC`)
     - _Requirements: 9.1, 9.2, 11.1, 11.2, 11.3, 12.1, 12.2_
 
-  - [ ] 9.2 Build and push the container image to ECR
+  - [x] 9.2 Build and push the container image to ECR
     - The ECR repository now comes from Template A: deploy `ecr.yaml` first, then build the ARM64 image and push it to the stack's `RepositoryUri`; capture the resulting image URI/tag for `runtime.yaml`'s `ImageUri` parameter
     - _Requirements: 12.2_
 
@@ -154,8 +154,8 @@ Single tool `domain_list` (`/domain/list`), deployed on AgentCore Runtime via Cl
   - Record the discovery URL, allowed audiences (RFC 8707 binding), and allowed client IDs; wire them into the Runtime `AuthorizerConfiguration` parameters
   - _Requirements: 11.1, 11.2, 11.3_
 
-- [ ] 11. Deploy the stack and obtain the Runtime endpoint
-  - [-] 11.1 Author a bash script to deploy the two CloudFormation stacks
+- [x] 11. Deploy the stack and obtain the Runtime endpoint
+  - [x] 11.1 Author a bash script to deploy the two CloudFormation stacks
     - Create an executable bash script (e.g., `scripts/deploy-stack.sh`) that deploys the two Milestone 1 CloudFormation templates in order (from Task 9.1: `infra/cloudformation/ecr.yaml` then `infra/cloudformation/runtime.yaml`) and prints the AgentCore Runtime ARN and invocation endpoint on success
     - Use `set -euo pipefail`, a usage/comment header, and rely on the ambient AWS CLI credential chain (env vars / named profile / active SSO) — the script MUST NOT embed, prompt for, or manage AWS credentials (the user provides them manually in the terminal)
     - Accept parameters via env vars and/or CLI flags with documented defaults, failing fast with a clear message when a required value is missing: stack names, AWS region, Environment (`test`/`prod`), container image URI/tag, secret ARN, IdP discovery URL, allowed client IDs, network mode (`Public`/`VPC`)
@@ -165,19 +165,31 @@ Single tool `domain_list` (`/domain/list`), deployed on AgentCore Runtime via Cl
     - After the runtime deploy, read stack outputs via `aws cloudformation describe-stacks --query` and print the Runtime ARN and the canonical invocation URL `https://bedrock-agentcore.<region>.amazonaws.com/runtimes/<URL-encoded-ARN>/invocations?qualifier=DEFAULT` (URL-encode the ARN in the script); never echo secrets; use safe quoting; verify with `bash -n` and shellcheck if available
     - _Requirements: 9.1, 12.2_
 
-  - [ ] 11.2 [MANUAL] Run the deploy script and capture the Runtime endpoint
+  - [x] 11.2 [MANUAL] Run the deploy script and capture the Runtime endpoint
     - With AWS credentials set in the terminal, run `scripts/deploy-stack.sh` with the required parameters; confirm the stack reaches CREATE/UPDATE_COMPLETE and record the AgentCore Runtime ARN / invocation endpoint for the Quick connector registration (Task 12)
     - Depends on Task 9.1 (template), Task 9.2 (image in ECR), and Task 10 (Cognito/OIDC discovery URL + allowed client IDs)
     - _Requirements: 12.2_
 
-- [ ] 12. [MANUAL] Register in Amazon Quick and verify `domain_list` (Milestone 1 definition of done)
+- [x] 12. [MANUAL] Register in Amazon Quick and verify `domain_list` (Milestone 1 definition of done)
   - Register the MCP server as a connector in Amazon Quick using the Runtime endpoint and OAuth config
   - Verify `domain_list` works in **Quick chat**
   - Verify `domain_list` works in a **Quick Automate workflow**
   - _Requirements: 14.1, 14.2, 14.3, 11.1_
 
-- [ ] 13. Checkpoint - Milestone 1 complete (walking skeleton proven end-to-end)
+- [x] 13. Checkpoint - Milestone 1 complete (walking skeleton proven end-to-end)
   - Ensure all tests pass, ask the user if questions arise.
+
+- [ ] 13A. [MANUAL] Build a Quick Automate workflow using the MCP server
+  - In Amazon Quick, create an Automate workflow that invokes the aftermarket MCP server's `domain_list` tool (unattended execution).
+  - Verify the workflow runs and returns the account's domains, and that the server-provided converted date fields (`expires_iso` / `expires_formatted`, `deletion_iso`, etc.) are used rather than raw epochs.
+  - Note: Quick Automate typically uses SERVICE authentication (service-to-service OAuth), which may require a confidential (service) client in the IdP; if using the user-auth connector only, confirm whether Automate can use it or whether a service connector is needed. Record which auth mode the workflow used.
+  - _Requirements: 14.2, 14.3, 16.5_
+
+- [ ] 13B. [MANUAL] Build a customized Quick Agent using the MCP server
+  - In Amazon Quick, create/customize an Agent (interactive chat) that uses the aftermarket MCP server's `domain_list` tool.
+  - Verify the Agent can list domains conversationally and correctly reports dates using the converted (`*_iso` / `*_formatted`) fields, including with a smaller/faster model (the timestamp-hallucination check from the design's Requirement 16 rationale).
+  - Note: interactive chat/agents typically use USER authentication (OAuth Authorization Code + PKCE). Record which auth mode the Agent used and whether the shared connector covered both surfaces.
+  - _Requirements: 14.1, 14.3, 16.5_
 
 ---
 
@@ -325,6 +337,7 @@ Add write tools and the cost-check-before-commit + explicit-confirmation flow us
 
 - Tasks marked with `*` are optional (tests) and can be skipped for a faster MVP, but they cover all 12 correctness properties and each error-type row.
 - Tasks marked `[MANUAL]` require console/manual steps (Cognito/OIDC setup, stack deploy, Quick connector registration, chat/Automate verification) and may need the user.
+- Tasks 13A/13B are the hands-on Quick chat+Automate validation for Requirement 14 (usable in both Quick chat and Quick Automate) against the deployed connector.
 - Milestone 1 is intentionally minimal: it proves transport, auth, credential, and Quick-integration plumbing end-to-end with a single tool before breadth is added.
 - Milestones 2–3 are largely additive (new ToolSpecs + the confirmation orchestrator); shared infrastructure from Milestone 1 is extended, not replaced.
 - Each task references specific requirements for traceability; every requirement (1–16) and every correctness property (1–12) is covered by at least one task.
