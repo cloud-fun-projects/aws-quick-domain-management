@@ -8,7 +8,7 @@ Implementation language: **Python 3.12** (chosen in the design; no language sele
 
 Tasks marked `[MANUAL]` require console/manual steps and may need the user (Quick connector registration, Cognito/OIDC setup, and chat/Automate verification). Coding agents should prepare all artifacts and instructions for these steps.
 
-Property-based tests reference the 12 Correctness Properties in the design and are tagged `Feature: aftermarket-quick-mcp-server, Property {n}`.
+Property-based tests reference the 14 Correctness Properties in the design and are tagged `Feature: aftermarket-quick-mcp-server, Property {n}`.
 
 ## Tasks
 
@@ -234,6 +234,20 @@ Add remaining read tools + four `/check/*` cost-preview tools; complete full env
     - One representative envelope per row in the error-mapping table asserting the surfaced category
     - _Requirements: 1.4, 8.1, 8.2, 8.3, 8.4, 8.5, 8.6, 8.7, 8.8, 8.9, 8.10_
 
+- [ ] 16A. Response projection & monetary normalization module (cross-cutting result shaping)
+  - [ ] 16A.1 Implement the shaping module
+    - Create a shaping module with a `project(data, keep_set, conditional_fields)` function that reduces each success result object to the tool's Keep_Set, recurses over a list of objects, drops all non-kept fields, and includes conditional fields only when non-empty
+    - Add a `normalize_money(data, money_spec)` function: cost/price fields → absolute non-negative; keep each amount paired with its currency field; retain NET price fields alongside gross; balance / running-balance fields PRESERVE sign
+    - Extend the registry `ToolSpec` to carry `keep_set`, `conditional_fields`, and `money_spec` (per design)
+    - Wire the success-path pipeline in the tool handler to run in order: `map_result` → `enrich_timestamps` → `normalize_money` → `project` → return; error envelopes (`ok == 0`) are returned unshaped
+    - Keep-sets and money-specs come from `docs/tool-field-projections.md`
+    - _Requirements: 17.1, 17.2, 17.3, 17.4, 18.1, 18.2, 18.3, 18.4_
+
+  - [ ]* 16A.2 Write property test for result shaping
+    - **Property 13: successful results contain only Keep_Set fields (conditional only when non-empty), cost/price fields are non-negative and currency-paired, balances preserve sign; errors returned unshaped**
+    - **Validates: Requirements 17.1, 17.2, 17.3, 18.1, 18.2, 18.3, 18.4**
+    - Tag: `Feature: aftermarket-quick-mcp-server, Property 13`
+
 - [ ] 16. Add remaining Domain Management read tools
   - [ ] 16.1 Register remaining DM read ToolSpecs and wire callTool
     - Add `domain_list_count`, `domain_get`, `domain_check`, `domain_price_get`, `domain_pricelist`, `domain_ns_get`, `domain_dns_list`, `domain_expires`, `domain_created`, `domain_authinfo`, `domain_autorenew_get` with params and schemas
@@ -245,10 +259,49 @@ Add remaining read tools + four `/check/*` cost-preview tools; complete full env
     - Assert data passthrough and the `domain_check` check-limit error condition
     - _Requirements: 1.2, 1.4_
 
+- [ ] 16B. Apply projection + monetary normalization to `domain_list`
+  - Configure `domain_list`'s Keep_Set and conditional fields (`ns3`/`ns4`/`note`/`tags` conditional) and `money_spec` (`renewalPrice`/`renewalPriceNet` + currency force-positive; costs abs; NET retained) per `docs/tool-field-projections.md`, so the deployed tool now returns the curated, normalized shape
+  - Note: depends on Task 16A.1
+  - After config, re-verify `domain_list` output locally (projection drops noise, NET prices present, no negative costs)
+  - _Requirements: 17.1, 17.3, 17.4, 18.1, 18.2, 18.4_
+
 - [ ] 17. Add Order Processing read tools
   - [ ] 17.1 Register OP read ToolSpecs and wire callTool
     - Add `order_list` and `order_list_count` with params and schemas
     - _Requirements: 3.1, 3.2, 3.3_
+
+  - [ ] 17.2 Apply projection + monetary normalization to `order_list`
+    - Configure `order_list` Keep_Set and `money_spec` per `docs/tool-field-projections.md`
+    - Note: the `order_list` keep-set is PROVISIONAL and MUST be verified/adjusted against a live `/order/list` response at implementation
+    - _Requirements: 17.5, 18.5_
+
+- [ ] 17A. Add `domain_expiring_list` tool (renewal view)
+  - [ ] 17A.1 Register and wire the `domain_expiring_list` tool
+    - Register the `domain_expiring_list` ToolSpec mapped to `/domain/list`, with an optional `days` integer param (default 30)
+    - Implement server-side filtering to domains whose `expires` epoch falls within the next N days (UTC)
+    - Add a server-computed `daysUntilExpiry` integer per item (deterministic, UTC days from now to `expires` — same "don't make the model compute" philosophy as timestamp enrichment)
+    - Apply timestamp enrichment (Req 16), monetary normalization, and projection using the renewal Keep_Set (incl. net renewal price + currency) per `docs/tool-field-projections.md`
+    - Note: depends on Task 16A.1 and Task 6A.1
+    - _Requirements: 19.1, 19.2, 19.3, 19.4, 19.5_
+
+  - [ ]* 17A.2 Write property test for expiring-list filtering and day computation
+    - **Property 14: domain_expiring_list filtering + daysUntilExpiry correctness (UTC-deterministic)**
+    - **Validates: Requirements 19.1, 19.3**
+    - Tag: `Feature: aftermarket-quick-mcp-server, Property 14`
+
+- [ ] 17B. Add `account_balance` composite tool
+  - Register `account_balance` ToolSpec that composes TWO Aftermarket_API calls — `/account/balance` and `/account/currency` — into a single result `{ balance, currency }`
+  - Balance PRESERVES sign (`money_spec` marks `balance` as keep-sign, not force-positive); no params
+  - Note: this is the composite pattern (two API calls behind one tool) and pairs with `domain_expiring_list` net prices + the 402 `Error_Balance` outcome
+  - _Requirements: 20.1, 20.2_
+
+- [ ] 17C. Add `operation_list` tool (financial operations history)
+  - [ ] 17C.1 Register and wire the `operation_list` tool
+    - Register `operation_list` ToolSpec mapped to `/operation/list`, with an optional `days` integer param bounding history to the last N days
+    - Apply timestamp enrichment, monetary normalization (transaction amounts abs + currency; any running-balance field keeps sign), and projection per the `operation_list` Keep_Set in `docs/tool-field-projections.md`
+    - Note: the `operation_list` keep-set and field names are PROVISIONAL and MUST be verified against a live `/operation/list` response at implementation
+    - Note: depends on Task 16A.1
+    - _Requirements: 21.1, 21.2, 21.3, 21.4_
 
 - [ ] 18. Add four cost-preview `/check/*` tools
   - [ ] 18.1 Register cost-preview ToolSpecs and wire callTool
@@ -335,12 +388,12 @@ Add write tools and the cost-check-before-commit + explicit-confirmation flow us
 
 ## Notes
 
-- Tasks marked with `*` are optional (tests) and can be skipped for a faster MVP, but they cover all 12 correctness properties and each error-type row.
+- Tasks marked with `*` are optional (tests) and can be skipped for a faster MVP, but they cover all 14 correctness properties and each error-type row.
 - Tasks marked `[MANUAL]` require console/manual steps (Cognito/OIDC setup, stack deploy, Quick connector registration, chat/Automate verification) and may need the user.
 - Tasks 13A/13B are the hands-on Quick chat+Automate validation for Requirement 14 (usable in both Quick chat and Quick Automate) against the deployed connector.
 - Milestone 1 is intentionally minimal: it proves transport, auth, credential, and Quick-integration plumbing end-to-end with a single tool before breadth is added.
 - Milestones 2–3 are largely additive (new ToolSpecs + the confirmation orchestrator); shared infrastructure from Milestone 1 is extended, not replaced.
-- Each task references specific requirements for traceability; every requirement (1–16) and every correctness property (1–12) is covered by at least one task.
+- Each task references specific requirements for traceability; every requirement (1–21) and every correctness property (1–14) is covered by at least one task.
 
 ## Task Dependency Graph
 
@@ -355,9 +408,9 @@ Add write tools and the cost-check-before-commit + explicit-confirmation flow us
     { "id": 5, "tasks": ["6.3", "6.4", "6A.1", "6A.2", "7.1", "8.1"] },
     { "id": 6, "tasks": ["6A.3", "8.2", "9.1"] },
     { "id": 7, "tasks": ["9.2"] },
-    { "id": 8, "tasks": ["11.1", "14.1", "15.1"] },
-    { "id": 9, "tasks": ["11.2", "14.2", "14.3", "14.4", "15.2", "15.3", "16.1", "17.1", "18.1"] },
-    { "id": 10, "tasks": ["16.2"] },
+    { "id": 8, "tasks": ["11.1", "14.1", "15.1", "16A.1"] },
+    { "id": 9, "tasks": ["11.2", "14.2", "14.3", "14.4", "15.2", "15.3", "16.1", "17.1", "18.1", "16B", "17.2", "17A.1", "17B", "17C.1"] },
+    { "id": 10, "tasks": ["16.2", "16A.2", "17A.2"] },
     { "id": 11, "tasks": ["21.1"] },
     { "id": 12, "tasks": ["21.2", "22.1"] },
     { "id": 13, "tasks": ["22.2", "23.1", "23.2", "24.1", "24.2"] },

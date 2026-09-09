@@ -8,7 +8,7 @@ The server exposes a curated, static set of first-class MCP tools (Domain Manage
 
 The server is implemented in Python using the Python MCP SDK (FastMCP) and the official aftermarket.pl Python client library, and is exposed over remote streamable HTTP transport. It is hosted on AWS Bedrock AgentCore Runtime, a managed service purpose-built to host MCP servers as containerized workloads, which also offloads inbound OAuth/JWT validation to its managed AgentCore Identity layer.
 
-**Requirements coverage:** This overview frames Requirements 1–16. Detailed mappings appear per section below.
+**Requirements coverage:** This overview frames Requirements 1–21. Detailed mappings appear per section below.
 
 ### Technology Stack
 
@@ -220,6 +220,7 @@ CloudFormation was chosen for the maturity of first-party AgentCore resource cov
 | Aftermarket API Client | Calls aftermarket functions with injected Basic auth against the base URL | 1, 2, 3, 4, 5, 10 |
 | Envelope + Error Mapper | Maps the uniform envelope to MCP results (success) and errors (failure), including specific errtype/status mapping | 1, 7, 8 |
 | Timestamp Enrichment | On successful results only, deterministically converts known Epoch_Timestamp fields to ISO-8601 UTC + human-readable Converted_Date fields alongside the raw value; leaves non-epoch/missing values untouched | 16 |
+| Response Projection & Monetary Normalization | On successful results only, deterministically shapes the data before return: normalizes monetary values (cost/price forced non-negative and paired with currency, NET retained alongside gross, balance/running-balance keeps sign), then projects each result to the tool's Keep_Set (conditional fields only when non-empty). Runs after timestamp enrichment; error envelopes are untouched. `account_balance` is a **composite** (two API calls: `/account/balance` + `/account/currency`) | 17, 18 |
 | Secrets Manager Integration | Retrieves (via the AgentCore Runtime execution role), caches, and handles rotation of API_Credentials; never leaks values | 9 |
 | Observability / Logging | Structured logging with credential redaction | 9 |
 
@@ -276,6 +277,10 @@ class ToolSpec:
     params: tuple[ParamSpec, ...]
     is_paid: bool = False           # true for Paid_Operations
     check_function: Optional[str] = None  # e.g. "/check/domain/renew"
+    # Response Projection & Monetary Normalization config (see that section):
+    keep_set: tuple[str, ...] = ()          # curated output fields; single source of truth (Req 17)
+    conditional_fields: frozenset = frozenset()  # Keep_Set fields kept only when non-empty (ns3/ns4/note/tags)
+    money_spec: Optional["MoneySpec"] = None     # cost/price (force-positive) vs balance (keep-sign) + currency (Req 18)
 
 def json_schema_for(tool: ToolSpec) -> dict:
     """Generate a JSON schema (input schema) for an MCP tool from its params."""
@@ -332,6 +337,26 @@ The registry exposes a fixed list; changing it requires a redeploy and an admini
 Note on registration: the requirements list domain registration as a Paid_Operation (Requirement 6.5) but the four cost-preview tools (Requirement 5.1) do not include a registration check. The design surfaces the cost of a registration by using `/domain/check` (availability + price signal) as the preview step for `domain_add`; the two-step confirmation still applies. This is called out as a design decision, not an added `/check/*` tool, keeping cost-preview coverage limited to the four listed functions (Requirement 5.4).
 
 *Satisfies Requirements 1.1, 2.1, 3.1, 4.1, 5.1, 5.4, 6.5.*
+
+### Refined read tools (projected + monetary-normalized)
+
+This refinement round adds Response_Projection and Monetary_Normalization (below) to five read tools and introduces three **new** tools into the catalog: `domain_expiring_list`, `account_balance`, and `operation_list`. The existing catalog rows above are unchanged; `domain_list` and `order_list` remain the same MCP tools mapped to the same functions, now with a declared Keep_Set. The per-field Keep_Sets are the single source of truth in `docs/tool-field-projections.md` (approved); the table below summarizes each tool's projection rather than duplicating every field.
+
+Legend: `(date)` = timestamp enrichment adds `_iso`/`_formatted` companions (Req 16); `(abs)` = forced non-negative (Req 18.1); `*` = Conditional_Field, included only when non-empty (Req 17.3); `(keep-sign)` = balance retains its sign (Req 18.3).
+
+| MCP tool | API function | New? | Keep_Set (summary — authoritative detail in `docs/tool-field-projections.md`) |
+|---|---|---|---|
+| `domain_list` | `/domain/list` | existing | `name`, `ext`, `status`, `source`, `registry`, `expires`(date), `deletion`(date), `added`(date), `autorenew`, `autorenewDays`, `ns1`, `ns2`, `ns3*`, `ns4*`, `renewalPrice` + `renewalPriceNet` + `renewalPriceCurrency`, `cost`(abs) + `costNet`(abs) + `costCurrency`, `note*`, `tags*` — information-rich |
+| `domain_expiring_list` | `/domain/list` (filtered) | **NEW** | `name`, `ext`, `status`, `expires`(date), `deletion`(date), `autorenew`, `autorenewDays`, `renewalPrice` + `renewalPriceNet` + `renewalPriceCurrency`, plus server-computed `daysUntilExpiry` — renewal-focused. Param `days` (int, default 30); server-side filter keeps domains whose `expires` falls within the next N days (UTC) |
+| `order_list` | `/order/list` | existing | **PROPOSED / unverified**: order id, domain/`name`, operation type, status, dates(date), `cost`(abs) + costNet(abs) + currency. Field names must be verified against a live `/order/list` response at implementation (Req 3 tool set unchanged) |
+| `account_balance` | `/account/balance` + `/account/currency` | **NEW** | Composite of two API calls returning `{ balance, currency }`; `balance` **(keep-sign)** — force-positive rule does NOT apply |
+| `operation_list` | `/operation/list` | **NEW** | **PROPOSED / unverified**: operation id, date(date), type/description, amount(abs) + net(abs) + currency, related domain, balance-after `(keep-sign)`. Param `days` (int, optional). Field names must be verified against a live `/operation/list` response at implementation |
+
+`domain_expiring_list`, `account_balance`, and `operation_list` are **new tools added to the catalog** in this round. `domain_list` and `order_list` keep their existing catalog rows and mappings; only their output shaping (projection + normalization) is added.
+
+**Computed field — `domain_expiring_list.daysUntilExpiry`.** Each returned item carries a server-computed `daysUntilExpiry` integer: the deterministic, UTC-based whole-day count from the current time to the item's `expires` Epoch_Timestamp. This follows the same "don't make the model compute dates" philosophy as timestamp enrichment — the server does the date arithmetic once, deterministically, rather than relying on the agent to derive days-to-expiry from an epoch (Requirement 19.3). The same server-side, UTC-based `expires`-within-N-days test drives the tool's filter (Requirement 19.1).
+
+*Satisfies Requirements 17.5, 18.5, 19.1, 19.2, 19.3, 19.4, 19.5, 20.1, 20.2, 21.1, 21.2, 21.3, 21.4.*
 
 ### Inbound Authentication (AgentCore Identity, platform-provided)
 
@@ -646,6 +671,101 @@ This keeps the enrichment consistent with the existing `envelope.py` (`Envelope`
 
 *Satisfies Requirement 16.*
 
+### Response Projection & Monetary Normalization (deterministic result shaping)
+
+Two deterministic "shape the successful data" steps run **after** timestamp enrichment and **before** the result is returned to Quick. They apply **only** to successful results (`ok != 0`); error envelopes are returned unshaped, exactly like timestamp enrichment. The full success-path pipeline order is:
+
+```
+map_result (data on success) -> timestamp enrichment -> monetary normalization -> response projection -> return
+```
+
+Like timestamp enrichment, this is a **cross-cutting decision every current and future tool follows**: each tool declares its Keep_Set and monetary config once, and the two shaping steps are applied uniformly. The authoritative per-tool field detail lives in `docs/tool-field-projections.md` (approved); this section describes the mechanism, not every field.
+
+**Response projection (Requirement 17).** Each tool declares a **Keep_Set** — a curated field list that is the single source of truth for that tool's output. A `project(data, keep_set, conditional)` step reduces each result object to its Keep_Set, dropping every other field. Conditional fields (e.g. `ns3`/`ns4`/`note`/`tags`) are included only when non-empty (Requirement 17.3). Projection works over the tool's data shape: a single object is projected directly; a list of objects is projected per item (recurse). Timestamp-enrichment companions (`<field>_iso`/`<field>_formatted`) for kept date fields are retained. The Keep_Sets are specified in `docs/tool-field-projections.md`; the registry `ToolSpec` carries each tool's `keep_set` + `conditional_fields` (see Tool Registry). On the success path, projection runs **last** so it operates over the already-enriched, already-normalized object (Requirements 17.1, 17.2). `order_list` uses its Keep_Set without changing the Requirement 3 tool set (Requirement 17.5).
+
+**Monetary normalization (Requirement 18).** A `normalize_money(data, spec)` step, driven by a small per-tool `MoneySpec`, applies:
+
+- **cost/price fields** are converted to absolute (non-negative) values — the API returns some as negatives (e.g. `cost = -115.62`) (Requirement 18.1);
+- each amount is kept **paired with its currency field** (Requirement 18.2);
+- **NET** price fields are **retained alongside** their gross counterparts (e.g. `renewalPriceNet` beside `renewalPrice`, `costNet` beside `cost`) (Requirement 18.4);
+- **balance / running-balance** fields **preserve their sign** — they are not forced positive, because a negative balance is meaningful (amount owed) (Requirement 18.3).
+
+The `MoneySpec` per tool lists which fields are cost/price (force-positive), which are balance (keep-sign), and which currency field pairs with each amount. `order_list` and `operation_list` apply normalization per `docs/tool-field-projections.md` (Requirements 18.5, 21.3); `account_balance`'s `balance` is keep-sign (Requirement 20.2).
+
+```python
+from dataclasses import dataclass, field
+
+@dataclass(frozen=True)
+class MoneySpec:
+    positive_fields: frozenset = frozenset()   # cost/price -> abs() (e.g. cost, costNet, renewalPrice, amount)
+    keep_sign_fields: frozenset = frozenset()  # balance / running-balance -> sign preserved
+    currency_fields: frozenset = frozenset()   # currency fields kept paired with amounts
+
+def normalize_money(data, spec: MoneySpec):
+    """Force cost/price fields non-negative; leave balance fields' sign intact; keep currency paired.
+    Success-path only; recurses into nested dicts/lists like enrich_timestamps."""
+    if isinstance(data, dict):
+        out = {}
+        for key, val in data.items():
+            if key in spec.positive_fields and isinstance(val, (int, float)):
+                out[key] = abs(val)                    # cost/price -> non-negative (Req 18.1)
+            elif key in spec.keep_sign_fields:
+                out[key] = val                         # balance -> preserve sign (Req 18.3)
+            else:
+                out[key] = normalize_money(val, spec)  # recurse; currency fields pass through paired (18.2)
+        return out
+    if isinstance(data, list):
+        return [normalize_money(item, spec) for item in data]
+    return data
+
+def project(data, keep_set, conditional=frozenset()):
+    """Reduce each result object to its Keep_Set; conditional fields kept only when non-empty (Req 17.3).
+    Single object -> project directly; list -> project per item (recurse)."""
+    if isinstance(data, list):
+        return [project(item, keep_set, conditional) for item in data]
+    if isinstance(data, dict):
+        out = {}
+        for key in data:
+            base = key.rsplit("_iso", 1)[0].rsplit("_formatted", 1)[0]  # keep enrichment companions of kept fields
+            keep_field = key in keep_set or base in keep_set
+            if not keep_field:
+                continue
+            val = data[key]
+            if (key in conditional or base in conditional) and _is_empty(val):
+                continue                                # conditional field empty -> omit (Req 17.3)
+            out[key] = val
+        return out
+    return data                                         # bare scalar (e.g. account_balance already wrapped)
+
+def _is_empty(v):
+    return v is None or v == "" or v == [] or v == {}
+```
+
+The tool handler (in `server.py`) chains the two new steps after enrichment on the success path, extending the handler shown in the Timestamp Enrichment section:
+
+```python
+def handle_tool(tool: ToolSpec, params: dict):
+    env = client.call(tool.api_function, params)
+    result = map_result(env)                       # data on success, mapped error on failure
+    if env.ok != 0:                                # shape successful results only; errors untouched
+        # 1) timestamp enrichment (existing)
+        if tool.epoch_scalar_field:
+            result = enrich_scalar_epoch(result, tool.epoch_scalar_field)
+        else:
+            result = enrich_timestamps(result)
+        # 2) monetary normalization (Req 18)
+        if tool.money_spec:
+            result = normalize_money(result, tool.money_spec)
+        # 3) response projection (Req 17) — runs last, over enriched+normalized data
+        if tool.keep_set:
+            result = project(result, tool.keep_set, tool.conditional_fields)
+    return result
+```
+
+This stays consistent with the existing `envelope.py` (`Envelope`, `map_result`) and `server.py` handler: `map_result` is unchanged, and both steps are thin, additive, success-path-only transforms — the same shape as timestamp enrichment. `account_balance` is the one composite: its handler calls both `/account/balance` and `/account/currency`, assembles `{ balance, currency }` (balance keep-sign), and skips the force-positive rule for `balance`.
+
+*Satisfies Requirements 17, 18; supports 19.4, 19.5, 20.1, 20.2, 21.3.*
+
 ### Observability / Logging with credential redaction
 
 Structured JSON logs are emitted for each request: tool name, validated parameter *keys* (not sensitive values), outcome, `status`/`errtype` on error, and latency. A redaction filter guarantees:
@@ -673,7 +793,13 @@ def redact(record: dict) -> dict:
 `{ public: str, secret: str }` — the single shared API key pair; sourced from Secrets Manager; never serialized to Quick or logs.
 
 ### ToolSpec / ParamSpec
-Static descriptors defining the curated tool catalog and driving JSON-schema generation and validation (see Tool Registry).
+Static descriptors defining the curated tool catalog and driving JSON-schema generation and validation (see Tool Registry). Each `ToolSpec` also carries its `keep_set`, `conditional_fields`, and `money_spec` for result shaping.
+
+### MoneySpec
+`{ positive_fields: set, keep_sign_fields: set, currency_fields: set }` — per-tool monetary config driving Monetary_Normalization: which fields are cost/price (forced non-negative), which are balance/running-balance (sign preserved), and which currency fields stay paired with amounts (see Response Projection & Monetary Normalization).
+
+### Account balance composite result
+`{ balance: number, currency: str }` — the `account_balance` tool's assembled result from `/account/balance` (bare number, sign preserved) + `/account/currency`.
 
 ### Confirmation
 `{ tool: str, params_hash: str, issued_at: float, expires_at: float }` — bound inside a signed, opaque `confirmation_token`.
@@ -706,7 +832,7 @@ Static descriptors defining the curated tool catalog and driving JSON-schema gen
 
 **Dual approach:** property-based tests for universal logic (validation, array parsing, envelope mapping, token binding) and example/integration tests for specific behaviors and external wiring.
 
-- **Property tests** (≥100 iterations each): input type validation and coercion, array-of-strings separator handling, envelope→result/error mapping across all `ok`/`errtype` combinations, confirmation-token round-trip and parameter binding, and timestamp-enrichment round-trip (known epoch fields, scalar and nested, plus non-epoch/missing values producing no converted field). Tagged `Feature: aftermarket-quick-mcp-server, Property {n}`.
+- **Property tests** (≥100 iterations each): input type validation and coercion, array-of-strings separator handling, envelope→result/error mapping across all `ok`/`errtype` combinations, confirmation-token round-trip and parameter binding, timestamp-enrichment round-trip (known epoch fields, scalar and nested, plus non-epoch/missing values producing no converted field), response-projection + monetary-normalization on successful results (output contains only Keep_Set fields with conditional fields present only when non-empty, cost/price fields non-negative and paired with currency, balance fields sign-preserved, and error results returned unshaped), and `domain_expiring_list` filter + `daysUntilExpiry` correctness (only domains with `expires` within N UTC days are returned, and `daysUntilExpiry` equals the deterministic UTC days-to-expiry). Tagged `Feature: aftermarket-quick-mcp-server, Property {n}`.
 - **Example / unit tests:** each error-type row in the mapping table with a representative envelope; missing-required-parameter cases; credential-retrieval-failure path.
 - **Integration tests (1–3 examples, mocked aftermarket + Secrets):** rejection of unauthorized requests at the inbound-auth boundary (AgentCore Identity configuration; validated in a local harness by asserting no dispatch/outbound call occurs for a missing/invalid token); Basic-auth header injection; Paid_Operation two-step flow (preview then commit); `tools/list` returns the fixed catalog.
 - **Smoke tests:** container starts, listens on `0.0.0.0:8000`, and serves stateless streamable HTTP at `POST /mcp`; inbound-auth configuration (discovery URL, allowed audiences/clients) is present; secrets loadable at startup.
@@ -790,3 +916,15 @@ External services (aftermarket API, Secrets Manager, OAuth authorization server)
 **Validates: Requirements 16.1, 16.2, 16.3, 16.6, 16.7**
 
 *Note: Requirements 16.4 (the known epoch field set) and 16.5 (tool-description guidance) are covered by the configurable field-set (single source of truth) and the timestamp-returning tools' `ToolSpec` descriptions in the design, rather than by a universal property.*
+
+### Property 13: Successful results are projected and monetary-normalized; errors are returned unshaped
+
+*For any* successful tool result (`ok != 0`), the returned object contains only the tool's Keep_Set fields (each Conditional_Field present only when its value is non-empty), every cost/price field is non-negative and accompanied by its currency field, and every balance / running-balance field preserves its original sign; and *for any* error result (`ok == 0`), the result is returned unshaped (neither projected nor monetary-normalized).
+
+**Validates: Requirements 17.1, 17.2, 17.3, 18.1, 18.2, 18.3, 18.4**
+
+### Property 14: Expiring-list filtering and days-until-expiry are correct and UTC-deterministic
+
+*For any* set of domains and any window `days` (defaulting to 30), the `domain_expiring_list` result includes exactly those domains whose `expires` Epoch_Timestamp falls within the next `days` days from the current time in UTC, and each returned item's `daysUntilExpiry` equals the deterministic UTC whole-day count from the current time to that item's `expires`.
+
+**Validates: Requirements 19.1, 19.3**

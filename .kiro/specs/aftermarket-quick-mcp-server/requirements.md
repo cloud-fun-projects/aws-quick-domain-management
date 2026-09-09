@@ -26,6 +26,11 @@ The server is implemented in Python (Python MCP SDK plus the official aftermarke
 - **Streamable_HTTP_Transport**: The remote MCP streamable HTTP transport (not Server-Sent Events, not stdio) used between Quick and the MCP_Server.
 - **Epoch_Timestamp**: An integer-parseable Unix epoch value (seconds since 1970-01-01T00:00:00Z) returned by the Aftermarket_API in time-valued fields such as those from `/domain/expires`, `/domain/created`, `/future/expires`, `/future/created`, and `/time/get`.
 - **Converted_Date**: A server-computed representation of an Epoch_Timestamp, consisting of an ISO-8601 UTC date-time value (ending in `Z`) and a human-readable formatted date-time string, added alongside the original Epoch_Timestamp in the MCP_Tool result.
+- **Response_Projection**: The deterministic, server-side reduction of a successful MCP_Tool result to a curated, per-tool subset of fields (the tool's Keep_Set), excluding fields not in that set, before the result is returned to Quick.
+- **Keep_Set**: The curated set of output fields that a given MCP_Tool returns under Response_Projection. Each MCP_Tool defines its own Keep_Set, which is the single source of truth for that tool's output fields and is specified per tool in `docs/tool-field-projections.md`.
+- **Conditional_Field**: A Keep_Set field that is included in the MCP_Tool result only when it has a non-empty value, and omitted otherwise.
+- **Monetary_Normalization**: The deterministic, server-side treatment of monetary values in a successful MCP_Tool result whereby a cost or price value is returned as a non-negative (absolute) value paired with its currency field, while an account-balance or running-balance value preserves its sign.
+- **Monetary_Field**: A field in a successful MCP_Tool result that carries a cost, price, transaction amount, account balance, or running-balance value.
 
 ## Requirements
 
@@ -201,3 +206,59 @@ The server is implemented in Python (Python MCP SDK plus the official aftermarke
 5. THE MCP_Server SHALL define the MCP_Tool description and metadata for each MCP_Tool that returns an Epoch_Timestamp to instruct the agent to use the server-provided Converted_Date fields and to refrain from computing dates from raw Epoch_Timestamp values.
 6. IF a value expected to be an Epoch_Timestamp is missing, null, or not integer-parseable as an Epoch_Timestamp, THEN THE MCP_Server SHALL leave the raw value unchanged and SHALL omit the Converted_Date fields for that value.
 7. THE MCP_Server SHALL perform each Epoch_Timestamp conversion using UTC as the reference timezone so that the Converted_Date is unambiguous and independent of host locale and timezone.
+
+### Requirement 17: Response projection to a curated per-tool field subset
+
+**User Story:** As a Quick user or agent, I want tools to return only the relevant fields, so that results are signal rather than noise and are cheaper to reason over.
+
+#### Acceptance Criteria
+
+1. THE MCP_Server SHALL apply Response_Projection to each MCP_Tool's successful result data, projecting it to that tool's Keep_Set and excluding fields not in that tool's Keep_Set, before returning the result to Quick.
+2. WHEN an Aftermarket_API Response_Envelope has a nonzero `ok` value, THE MCP_Server SHALL apply Response_Projection to the result; and IF a Response_Envelope has an `ok` value of zero, THEN THE MCP_Server SHALL leave the error result unaffected by Response_Projection.
+3. WHERE a Keep_Set field is a Conditional_Field, THE MCP_Server SHALL include that field in the MCP_Tool result only when the field has a non-empty value.
+4. THE MCP_Server SHALL define each MCP_Tool's Keep_Set as the single source of truth for that tool's output fields, extensible per tool, as specified in `docs/tool-field-projections.md`.
+5. THE MCP_Server SHALL apply Response_Projection to the `order_list` MCP_Tool result using the `order_list` Keep_Set specified in `docs/tool-field-projections.md`, without altering the tool set defined in Requirement 3.
+
+### Requirement 18: Monetary value normalization
+
+**User Story:** As a Quick user or agent, I want monetary values presented unambiguously, so that I do not misread negative values or amounts shown without a currency.
+
+#### Acceptance Criteria
+
+1. WHERE a Monetary_Field is a cost or price value, THE MCP_Server SHALL normalize the value to a non-negative (absolute) value before returning it to Quick.
+2. WHERE a monetary amount is returned, THE MCP_Server SHALL include the associated currency field alongside the amount.
+3. WHERE a Monetary_Field is an account-balance or running-balance value, THE MCP_Server SHALL preserve the sign of the value and SHALL return the value unchanged in sign.
+4. WHERE the Aftermarket_API provides a NET price field in addition to a gross price field, THE MCP_Server SHALL return the NET price field alongside the gross field (for example, renewal price net and cost net).
+5. THE MCP_Server SHALL apply Monetary_Normalization to the `order_list` MCP_Tool result per `docs/tool-field-projections.md`, without altering the tool set defined in Requirement 3.
+
+### Requirement 19: Expiring-domains renewal tool
+
+**User Story:** As a Quick user managing renewals, I want a tool that lists only the domains expiring within a given number of days, so that I can decide on and act on renewals.
+
+#### Acceptance Criteria
+
+1. THE MCP_Server SHALL expose a `domain_expiring_list` MCP_Tool mapped to the Aftermarket_API `/domain/list` function, filtered server-side to domains whose `expires` Epoch_Timestamp falls within the next N days from the current time in UTC.
+2. THE `domain_expiring_list` MCP_Tool SHALL accept an optional `days` integer parameter and SHALL default the value to 30 when the parameter is not provided.
+3. WHEN the MCP_Server returns a `domain_expiring_list` item, THE MCP_Server SHALL include a server-computed `daysUntilExpiry` integer representing the number of days from the current time to the `expires` Epoch_Timestamp, computed UTC-based.
+4. THE MCP_Server SHALL apply Response_Projection using the renewal-focused Keep_Set specified in `docs/tool-field-projections.md`, timestamp enrichment per Requirement 16, and Monetary_Normalization to the `domain_expiring_list` results.
+5. THE `domain_expiring_list` result SHALL include the net renewal price and its associated currency.
+
+### Requirement 20: Account balance composite tool
+
+**User Story:** As a Quick user or agent, I want the current account balance with its currency, so that I can judge whether I can afford operations such as renewals and understand an `Error_Balance` outcome.
+
+#### Acceptance Criteria
+
+1. THE MCP_Server SHALL expose an `account_balance` MCP_Tool that combines the Aftermarket_API `/account/balance` and `/account/currency` functions into a single result containing the balance amount and its currency (for example, `{ balance, currency }`).
+2. WHERE the `account_balance` result contains the balance value, THE MCP_Server SHALL preserve the sign of the balance value and SHALL return the value unchanged in sign.
+
+### Requirement 21: Financial operations history tool
+
+**User Story:** As a Quick user, I want a list of my financial operations (transaction history), so that I can review account spend.
+
+#### Acceptance Criteria
+
+1. THE MCP_Server SHALL expose an `operation_list` MCP_Tool mapped to the Aftermarket_API `/operation/list` function.
+2. THE `operation_list` MCP_Tool SHALL accept an optional `days` integer parameter that bounds the returned history to the last N days.
+3. THE MCP_Server SHALL apply Response_Projection using the `operation_list` Keep_Set specified in `docs/tool-field-projections.md`, timestamp enrichment per Requirement 16, and Monetary_Normalization (transaction amounts non-negative with currency; any running-balance value preserves its sign) to the `operation_list` results.
+4. THE MCP_Server SHALL treat the `operation_list` Keep_Set field names as provisional and subject to verification against a live `/operation/list` response at implementation, as noted in `docs/tool-field-projections.md`.
