@@ -29,6 +29,8 @@ streamable HTTP), packaged as an ARM64 container, and hosted on
 - [Example: weekly domain-expiry check with an AWS Quick routine](#example-weekly-domain-expiry-check-with-an-aws-quick-routine)
 - [Reusing this pattern for another REST API](#reusing-this-pattern-for-another-rest-api)
 - [Further documentation](#further-documentation)
+- [AI transparency note](#ai-transparency-note)
+- [License](#license)
 
 ---
 
@@ -147,6 +149,7 @@ domain-management/
 │   └── conftest.py                # Shared pytest fixtures
 ├── aftermarket-api-docs.md        # Reference copy of the aftermarket.pl API documentation
 ├── Dockerfile                     # Multi-stage ARM64 image, non-root, port 8000
+├── LICENSE                        # MIT License
 ├── pyproject.toml                 # Package metadata and dependencies
 └── README.md
 ```
@@ -516,3 +519,16 @@ To put an MCP proxy in front of a different API that Quick cannot call directly:
 | [`docs/tool-field-projections.md`](docs/tool-field-projections.md) | Planned output fields per tool |
 | [`docs/pricing-data-concerns.md`](docs/pricing-data-concerns.md) | Risks in presenting prices and balances to agents |
 | [`aftermarket-api-docs.md`](aftermarket-api-docs.md) | aftermarket.pl API reference |
+
+## AI transparency note
+
+Parts of this repository were generated with AI tools. [Kiro](https://kiro.dev/), the AI-powered IDE,
+was used to help write the specification (requirements, design, and implementation plan), the Python
+source code, the CloudFormation templates, the deployment scripts, and the documentation, including
+this README.
+
+The project is based on a real-life case. All content was reviewed by an AWS architect.
+
+## License
+
+This project is licensed under the MIT License. See [`LICENSE`](LICENSE).
