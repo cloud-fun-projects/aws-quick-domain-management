@@ -2,7 +2,7 @@
 
 This document covers **Task 10** — creating the Amazon Cognito user pool + app client that
 provides inbound authentication for the AgentCore-hosted MCP server. It produces the values
-the runtime CloudFormation stack (`runtime.yaml`) and the Amazon Quick MCP connector need:
+the runtime CloudFormation stack (`runtime.yaml`) and the AWS Quick MCP connector need:
 
 - **Discovery URL** → the runtime stack's `IdpDiscoveryUrl` parameter (AgentCore Identity validates
   inbound JWTs against this).
@@ -16,7 +16,7 @@ the runtime CloudFormation stack (`runtime.yaml`) and the Amazon Quick MCP conne
 ## How the pieces fit
 
 ```
-Amazon Quick  --(OAuth 2.0 Authorization Code + PKCE)-->  Cognito (user pool)  --issues JWT-->  Quick
+AWS Quick  --(OAuth 2.0 Authorization Code + PKCE)-->  Cognito (user pool)  --issues JWT-->  Quick
 Quick  --(calls /mcp with Bearer JWT)-->  AgentCore Identity  --validates JWT vs DiscoveryUrl-->  MCP server
 ```
 
@@ -27,9 +27,9 @@ and checks the token's client against **AllowedClients** (and audience against *
 
 - AWS CLI v2, credentials active (`aws sts get-caller-identity` works), in the SAME region you deploy the
   runtime to (e.g. `eu-central-1`).
-- The Amazon Quick MCP connector's **Redirect URL** (a.k.a. callback URL). This is Quick's OAuth
+- The AWS Quick MCP connector's **Redirect URL** (a.k.a. callback URL). This is Quick's OAuth
   redirect URI — where Cognito sends the user back after sign-in — and you must register it on the
-  Cognito app client's callback URLs. Amazon Quick's redirect URL has the fixed form:
+  Cognito app client's callback URLs. AWS Quick's redirect URL has the fixed form:
   `https://{region}.quicksight.aws.amazon.com/sn/oauthcallback`, where `{region}` is the region of
   your **Quick instance** (e.g. `https://eu-central-1.quicksight.aws.amazon.com/sn/oauthcallback`).
   Confirm the exact value in the Quick console when you create the connector — it is the source of
@@ -147,7 +147,7 @@ echo "APP_CLIENT_ID=$APP_CLIENT_ID"
 > ```
 
 > `--no-generate-secret` makes it a public client (PKCE). Do NOT add a secret for a public client.
-> Replace `<QUICK_REDIRECT_URL>` with Amazon Quick's redirect URL —
+> Replace `<QUICK_REDIRECT_URL>` with AWS Quick's redirect URL —
 > `https://{region}.quicksight.aws.amazon.com/sn/oauthcallback` with `{region}` = your Quick
 > instance's region (e.g. `https://eu-central-1.quicksight.aws.amazon.com/sn/oauthcallback`).
 > Use the exact value shown in the Quick connector (scheme/host/path must match). To update it
@@ -269,7 +269,7 @@ aws cognito-idp admin-set-user-password \
   --region "$AWS_REGION"
 ```
 
-This password is what you enter at the Cognito sign-in page when Amazon Quick redirects you during
+This password is what you enter at the Cognito sign-in page when AWS Quick redirects you during
 the OAuth flow.
 
 **Effective boundary:** with (1) + (2), obtaining a valid token requires authenticating as a user

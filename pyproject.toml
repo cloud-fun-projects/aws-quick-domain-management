@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "aftermarket-mcp"
 version = "0.1.0"
-description = "Remote MCP server bridging the aftermarket.pl domain-marketplace REST API to Amazon Quick, built on Python 3.12 + FastMCP and hosted on AWS Bedrock AgentCore Runtime."
+description = "Remote MCP server bridging the aftermarket.pl domain-marketplace REST API to AWS Quick, built on Python 3.12 + FastMCP and hosted on AWS Bedrock AgentCore Runtime."
 readme = "README.md"
 requires-python = ">=3.12"
 license = { text = "Proprietary" }

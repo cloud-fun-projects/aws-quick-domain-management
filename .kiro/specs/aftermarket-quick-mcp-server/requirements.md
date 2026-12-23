@@ -2,9 +2,9 @@
 
 ## Introduction
 
-This document specifies the requirements for the Aftermarket Quick MCP Server: a remote Model Context Protocol (MCP) server that bridges the aftermarket.pl domain-marketplace REST API to Amazon Quick, enabling use in both Quick chat and Quick Automate workflows.
+This document specifies the requirements for the Aftermarket Quick MCP Server: a remote Model Context Protocol (MCP) server that bridges the aftermarket.pl domain-marketplace REST API to AWS Quick, enabling use in both Quick chat and Quick Automate workflows.
 
-Amazon Quick's native REST connector supports OAuth 2.0 only and disallows custom Authorization headers, while aftermarket.pl requires HTTP Basic authentication. Direct integration is therefore impossible, and a remote MCP server is the sanctioned bridge. The MCP Server holds the aftermarket.pl API credentials, injects HTTP Basic authentication on outbound calls, and exposes a curated set of first-class operations to Amazon Quick as MCP tools defined with JSON schemas.
+AWS Quick's native REST connector supports OAuth 2.0 only and disallows custom Authorization headers, while aftermarket.pl requires HTTP Basic authentication. Direct integration is therefore impossible, and a remote MCP server is the sanctioned bridge. The MCP Server holds the aftermarket.pl API credentials, injects HTTP Basic authentication on outbound calls, and exposes a curated set of first-class operations to AWS Quick as MCP tools defined with JSON schemas.
 
 The Minimum Viable Product (MVP) covers read and write operations across two functional domains — Domain Management and Order Processing — plus cost-preview (proforma) operations. Every money-spending write operation must surface a cost preview and obtain explicit user confirmation before committing.
 
@@ -13,7 +13,7 @@ The server is implemented in Python (Python MCP SDK plus the official aftermarke
 ## Glossary
 
 - **MCP_Server**: The remote Model Context Protocol server specified by this document. It acts as the MCP server and as an HTTP client of the aftermarket.pl REST API.
-- **Quick**: Amazon Quick, acting as the MCP client that registers and invokes the tools exposed by the MCP_Server. Includes both Quick chat and Quick Automate surfaces.
+- **Quick**: AWS Quick, acting as the MCP client that registers and invokes the tools exposed by the MCP_Server. Includes both Quick chat and Quick Automate surfaces.
 - **Aftermarket_API**: The aftermarket.pl REST API, base URL `https://json.aftermarket.pl/`, RPC-style with the function name appended to the base URL, authenticated via HTTP Basic authentication.
 - **MCP_Tool**: A curated, first-class operation exposed by the MCP_Server to Quick, defined with a JSON schema for discovery (listTools) and invocation (callTool), each mapped to one Aftermarket_API function.
 - **API_Credentials**: The single shared aftermarket.pl API key pair (public value and secret value) used as HTTP Basic login and password for all outbound calls to the Aftermarket_API.

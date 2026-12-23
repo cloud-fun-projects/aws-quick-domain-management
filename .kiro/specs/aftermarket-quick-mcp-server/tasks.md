@@ -170,8 +170,8 @@ Single tool `domain_list` (`/domain/list`), deployed on AgentCore Runtime via Cl
     - Depends on Task 9.1 (template), Task 9.2 (image in ECR), and Task 10 (Cognito/OIDC discovery URL + allowed client IDs)
     - _Requirements: 12.2_
 
-- [x] 12. [MANUAL] Register in Amazon Quick and verify `domain_list` (Milestone 1 definition of done)
-  - Register the MCP server as a connector in Amazon Quick using the Runtime endpoint and OAuth config
+- [x] 12. [MANUAL] Register in AWS Quick and verify `domain_list` (Milestone 1 definition of done)
+  - Register the MCP server as a connector in AWS Quick using the Runtime endpoint and OAuth config
   - Verify `domain_list` works in **Quick chat**
   - Verify `domain_list` works in a **Quick Automate workflow**
   - _Requirements: 14.1, 14.2, 14.3, 11.1_
@@ -180,13 +180,13 @@ Single tool `domain_list` (`/domain/list`), deployed on AgentCore Runtime via Cl
   - Ensure all tests pass, ask the user if questions arise.
 
 - [ ] 13A. [MANUAL] Build a Quick Automate workflow using the MCP server
-  - In Amazon Quick, create an Automate workflow that invokes the aftermarket MCP server's `domain_list` tool (unattended execution).
+  - In AWS Quick, create an Automate workflow that invokes the aftermarket MCP server's `domain_list` tool (unattended execution).
   - Verify the workflow runs and returns the account's domains, and that the server-provided converted date fields (`expires_iso` / `expires_formatted`, `deletion_iso`, etc.) are used rather than raw epochs.
   - Note: Quick Automate typically uses SERVICE authentication (service-to-service OAuth), which may require a confidential (service) client in the IdP; if using the user-auth connector only, confirm whether Automate can use it or whether a service connector is needed. Record which auth mode the workflow used.
   - _Requirements: 14.2, 14.3, 16.5_
 
 - [ ] 13B. [MANUAL] Build a customized Quick Agent using the MCP server
-  - In Amazon Quick, create/customize an Agent (interactive chat) that uses the aftermarket MCP server's `domain_list` tool.
+  - In AWS Quick, create/customize an Agent (interactive chat) that uses the aftermarket MCP server's `domain_list` tool.
   - Verify the Agent can list domains conversationally and correctly reports dates using the converted (`*_iso` / `*_formatted`) fields, including with a smaller/faster model (the timestamp-hallucination check from the design's Requirement 16 rationale).
   - Note: interactive chat/agents typically use USER authentication (OAuth Authorization Code + PKCE). Record which auth mode the Agent used and whether the shared connector covered both surfaces.
   - _Requirements: 14.1, 14.3, 16.5_

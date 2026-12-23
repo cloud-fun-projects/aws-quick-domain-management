@@ -2,7 +2,7 @@
 
 ## Overview
 
-The Aftermarket Quick MCP Server is a remote Model Context Protocol (MCP) server that bridges Amazon Quick to the aftermarket.pl domain-marketplace REST API. Quick speaks OAuth 2.0 and cannot send custom `Authorization` headers, while aftermarket.pl requires HTTP Basic authentication; the server resolves this mismatch by authenticating Quick with OAuth + PKCE inbound, and injecting HTTP Basic authentication outbound using a single shared API key pair held in AWS Secrets Manager.
+The Aftermarket Quick MCP Server is a remote Model Context Protocol (MCP) server that bridges AWS Quick to the aftermarket.pl domain-marketplace REST API. Quick speaks OAuth 2.0 and cannot send custom `Authorization` headers, while aftermarket.pl requires HTTP Basic authentication; the server resolves this mismatch by authenticating Quick with OAuth + PKCE inbound, and injecting HTTP Basic authentication outbound using a single shared API key pair held in AWS Secrets Manager.
 
 The server exposes a curated, static set of first-class MCP tools (Domain Management read/write, Order Processing read/write, and four cost-preview `/check/*` tools). Every money-spending write (a Paid_Operation) is guarded by a cost-check-before-commit flow that surfaces a Cost_Preview and requires explicit User_Confirmation before the committing call is made. All aftermarket responses share a uniform JSON envelope (`ok`, `status`, `error`, `data`, `errtype`), which the server maps to MCP tool results and errors.
 
@@ -35,7 +35,7 @@ A single working tool, **`domain_list`** (mapped to `/domain/list`), deployed on
 - Envelope success/error mapping.
 - `tools/list` + `tools/call`.
 
-**Goal:** register the MCP server as a connector in Amazon Quick and verify `domain_list` works in **both** Quick chat **and** a Quick Automate workflow.
+**Goal:** register the MCP server as a connector in AWS Quick and verify `domain_list` works in **both** Quick chat **and** a Quick Automate workflow.
 
 This milestone deliberately **excludes** the cost-check/confirmation flow, all write/paid operations, input-validation breadth, and the rest of the catalog. It exists to prove the transport, auth, credential, and Quick-integration plumbing as fast as possible.
 
@@ -74,7 +74,7 @@ The hosting question compares four options: **AWS Bedrock AgentCore Runtime**, *
 
 **Stateless requirement aligns with the confirmation design.** AgentCore Runtime's stateless requirement is not a burden here: the confirmation flow already uses a signed, parameter-bound `confirmation_token` rather than server-side pending state, so no session-scoped pending-confirmation table is required. The stateless convention reinforces this design.
 
-**Documented Quick integration.** There is a first-party, documented AWS pattern for connecting an AgentCore Runtime-hosted MCP server to Amazon Quick (AWS ML blog "Connect an AgentCore Runtime hosted MCP server to Amazon Quick", and "Integrating AWS API MCP Server with Amazon Quick using Amazon Bedrock AgentCore Runtime"). Quick can connect directly to the AgentCore-hosted MCP server, optionally fronted by an **AgentCore Gateway** (JWT inbound, OAuth client outbound). The Gateway is an optional fronting layer, not required for this design.
+**Documented Quick integration.** There is a first-party, documented AWS pattern for connecting an AgentCore Runtime-hosted MCP server to AWS Quick (AWS ML blog "Connect an AgentCore Runtime hosted MCP server to AWS Quick", and "Integrating AWS API MCP Server with AWS Quick using Amazon Bedrock AgentCore Runtime"). Quick can connect directly to the AgentCore-hosted MCP server, optionally fronted by an **AgentCore Gateway** (JWT inbound, OAuth client outbound). The Gateway is an optional fronting layer, not required for this design.
 
 **Deployment model.** Author with the MCP Python SDK (FastMCP); scaffold with the AgentCore CLI (`agentcore create --protocol MCP`; `agentcore deploy`) or deploy a prebuilt ECR container image. Deployment yields an agent runtime ARN; clients invoke via `https://bedrock-agentcore.<region>.amazonaws.com/runtimes/<encoded-arn>/invocations?qualifier=DEFAULT`. Network mode is **Public** for testing and **VPC** for production.
 
@@ -144,7 +144,7 @@ CloudFormation was chosen for the maturity of first-party AgentCore resource cov
 
 ```
                          ┌──────────────────────────────────────────────────────┐
-                         │                    Amazon Quick                        │
+                         │                    AWS Quick                        │
                          │              (chat + Automate, MCP client)             │
                          └───────────────┬───────────────────────┬──────────────┘
                                          │ OAuth 2.0 + PKCE       │ MCP over

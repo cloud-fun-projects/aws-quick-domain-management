@@ -34,7 +34,7 @@ UNCHANGED — only the IdP values differ from the Cognito path.
 
 - A Microsoft Entra ID tenant you can create app registrations in (Application Administrator or
   similar). Note your **Directory (tenant) ID** — a GUID.
-- The Amazon Quick region(s) your instance runs in (for the redirect allowlist note below).
+- The AWS Quick region(s) your instance runs in (for the redirect allowlist note below).
 
 ---
 
@@ -56,7 +56,7 @@ UNCHANGED — only the IdP values differ from the Cognito path.
 
 ## Step 3 — Fix the RFC 8707 `resource` rejection (AADSTS9010010)
 
-Amazon Quick sends a `resource` parameter (RFC 8707) on OAuth requests. Entra's **v2.0** endpoint
+AWS Quick sends a `resource` parameter (RFC 8707) on OAuth requests. Entra's **v2.0** endpoint
 rejects requests that include both a `resource` parameter and `scope` values, producing
 `AADSTS9010010`. Per the Quick MCP docs, resolve it by:
 

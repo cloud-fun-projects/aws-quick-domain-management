@@ -2,7 +2,7 @@
 #
 # deploy-runtime.sh — deploy the AgentCore Runtime CloudFormation stack (Template B,
 # infra/cloudformation/runtime.yaml) idempotently, then read its outputs and print the
-# AgentCore Runtime ARN plus the canonical Amazon Quick invocation URL.
+# AgentCore Runtime ARN plus the canonical AWS Quick invocation URL.
 #
 # This is step 3 of the Milestone 1 deploy sequence:
 #     deploy-ecr.sh (prints RepositoryUri + RepositoryArn)
@@ -87,7 +87,7 @@
 #     --idp-discovery-url ... --allowed-client-ids id1,id2 --region eu-central-1
 #
 # On success the script prints the AgentCore Runtime ARN, the RuntimeEndpoint ARN, and
-# the canonical invocation URL that Amazon Quick uses to register the connector (Task 12).
+# the canonical invocation URL that AWS Quick uses to register the connector (Task 12).
 # --------------------------------------------------------------------------- #
 
 set -euo pipefail
@@ -320,7 +320,7 @@ info "AgentRuntimeEndpointArn = ${AGENT_RUNTIME_ENDPOINT_ARN}"
 info "InvocationUrl           = ${INVOCATION_URL}"
 info "-------------------------------------------------------------------------"
 info ""
-info "Next: register in Amazon Quick (Task 12)."
+info "Next: register in AWS Quick (Task 12)."
 info "  * Add an MCP connector using the invocation URL above:"
 info "      ${INVOCATION_URL}"
 info "  * Authentication = User authentication (OAuth): configure the Cognito app client id"
