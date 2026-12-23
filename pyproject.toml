@@ -8,7 +8,7 @@ version = "0.1.0"
 description = "Remote MCP server bridging the aftermarket.pl domain-marketplace REST API to AWS Quick, built on Python 3.12 + FastMCP and hosted on AWS Bedrock AgentCore Runtime."
 readme = "README.md"
 requires-python = ">=3.12"
-license = { text = "Proprietary" }
+license = { text = "MIT" }
 
 dependencies = [
     # MCP Python SDK — provides FastMCP (server framework + streamable HTTP transport).
